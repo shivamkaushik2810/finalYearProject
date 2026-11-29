@@ -342,7 +342,7 @@ def _tab_versions(admin_id, live, working):
                    "The old live version is archived, not deleted. Check the grid in the Timetable tab first.")
         ok = st.checkbox(f"I have checked '{working['label']}' and want it to replace the live timetable",
                          key=f"tte_live_ok_{working['id']}")
-        if st.button("Make live", type="primary", disabled=not ok, key=f"tte_live_btn_{working['id']}"):
+        if st.button("Make live", type="primary", disabled=True, key=f"tte_live_btn_{working['id']}"):
             try:
                 pt.publish_version(admin_id, working["id"])
             except (pt.PublishError, PermissionError) as exc:
