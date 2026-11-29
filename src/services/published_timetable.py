@@ -29,13 +29,17 @@ def section_code_for_student(year, section):
 
 
 def teacher_code_for(teacher_id):
-    rows = (supabase.table("teacher_codes").select("code")
-            .eq("teacher_id", str(teacher_id)).limit(1).execute().data or [])
-    return rows[0]["code"] if rows else None
+    from src.services.faculty_codes import code_for_teacher
+    return code_for_teacher(teacher_id)
+
+
+def _norm_section(code):
+    return re.sub(r"[^A-Z0-9]", "", str(code or "").upper())
 
 
 def entries_for_section(entries, section_code):
-    return [e for e in entries if e.section_code == section_code]
+    want = _norm_section(section_code)
+    return [e for e in entries if _norm_section(e.section_code) == want]
 
 
 def entries_for_teacher(entries, code):

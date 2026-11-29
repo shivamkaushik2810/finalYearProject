@@ -84,8 +84,8 @@ def _switch_to(vid):
 def _teacher_options(current=None):
     """Teacher codes from the database, with a 'no teacher' choice for activities.
     A code already on a class is kept in the list even if it is not in the teacher table."""
-    rows = supabase.table("teacher_codes").select("code").order("code").execute().data or []
-    codes = sorted({r["code"] for r in rows if r.get("code")})
+    from src.services.faculty_codes import code_names
+    codes = sorted(code_names())
     if current and current not in codes:
         codes.append(current)
     return [NO_TEACHER] + codes

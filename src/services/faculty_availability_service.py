@@ -21,7 +21,9 @@ def _teacher(teacher_id):
 
 
 def _code(teacher_id):
-    rows = (supabase.table("teacher_codes").select("code")
+    from src.services.faculty_codes import active_faculty
+    rows = [{"code": f["code"]} for f in active_faculty()]
+    _unused = (supabase.table("teacher_codes").select("code")
             .eq("teacher_id", str(teacher_id)).limit(1).execute().data or [])
     return rows[0]["code"] if rows else None
 
