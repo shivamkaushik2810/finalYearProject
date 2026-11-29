@@ -12,4 +12,4 @@ def test_unlinked_teacher_is_not_eligible():
         rules=[], absences=[], limits={"max_daily": 6, "max_weekly": 24},
         teacher_status="approved")
     assert reasons
-    assert any("not linked" in m for m in reasons)
+    assert any("no timetable code is linked" in m for m in reasons)
