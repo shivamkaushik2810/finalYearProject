@@ -169,8 +169,8 @@ def _add_form(admin_id, vid):
         try:
             tb.add_entry(_actor(admin_id), vid, {
                 "section_id": codes[sec], "weekday": day, "period_no": period, "block_len": block,
-                "kind": kind, "subject_code": subject_code.strip(), "subject_name": subject_name.strip(),
-                "faculty_code": "" if teacher == NO_TEACHER else teacher, "room": room.strip()})
+                "kind": kind, "subject_code": _clean(subject_code), "subject_name": _clean(subject_name),
+                "faculty_code": None if teacher == NO_TEACHER else teacher, "room": _clean(room)})
         except td.DraftError as exc:
             st.error(str(exc))
         else:

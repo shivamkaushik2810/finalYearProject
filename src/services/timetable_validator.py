@@ -1,17 +1,24 @@
 """Pure timetable rules for the admin editor. No database or Streamlit imports.
 
 Day numbers: 1 = Monday ... 6 = Saturday. Period numbers: 1 to 8.
-Defaults match the confirmed configuration and can be overridden per call.
+Blank values (None or empty text) mean 'not set' and never clash with each other.
+Only a subject code is required for a theory or lab entry. Teacher and room are optional.
 """
 from dataclasses import dataclass
 
 TEACHING = ("theory", "lab", "training")
 KINDS = ("theory", "lab", "training", "activity")
+SUBJECT_REQUIRED = ("theory", "lab")
 DAYS = tuple(range(1, 7))
 PERIODS = tuple(range(1, 9))
 MAX_BLOCK = 4
 MAX_CONSECUTIVE = 3
 LUNCH_AFTER = 5
+
+
+def _set(value):
+    """True only when a value is really filled in (not None, not blank text)."""
+    return value is not None and str(value).strip() != ""
 
 
 @dataclass(frozen=True)
@@ -47,11 +54,8 @@ def check_shape(e, days=DAYS, periods=PERIODS, max_block=MAX_BLOCK):
         errs.append("block runs past the last period of the day")
     if e.kind not in KINDS:
         errs.append(f"unknown kind '{e.kind}'")
-    if e.is_teaching():
-        if not e.subject_code:
-            errs.append("a teaching entry needs a subject")
-        if not e.faculty_code:
-            errs.append("a teaching entry needs a faculty member")
+    if e.kind in SUBJECT_REQUIRED and not _set(e.subject_code):
+        errs.append(f"a {e.kind} entry needs a subject code")
     return errs
 
 
@@ -69,18 +73,19 @@ def check_clashes(e, others):
         p = common[0]
         if o.section_id == e.section_id:
             errs.append(f"section {e.section_code} is already booked in period {p} "
-                        f"by {o.subject_code or o.subject_name}")
-        if e.is_teaching() and o.is_teaching() and e.faculty_code and o.faculty_code == e.faculty_code:
+                        f"by {o.subject_code or o.subject_name or o.kind}")
+        if (e.is_teaching() and o.is_teaching()
+                and _set(e.faculty_code) and o.faculty_code == e.faculty_code):
             errs.append(f"faculty {e.faculty_code} is already teaching in period {p} ({o.section_code})")
-        if e.room and o.room == e.room:
+        if _set(e.room) and o.room == e.room:
             errs.append(f"room {e.room} is already booked in period {p} ({o.section_code})")
     return errs
 
 
 def check_consecutive(e, others, max_consecutive=MAX_CONSECUTIVE, lunch_after=LUNCH_AFTER):
-    """Flags a run of teaching periods for the faculty member that includes the candidate
-    and is longer than the limit. A lunch break always ends a run."""
-    if not e.is_teaching() or not e.faculty_code:
+    """Flags a run of teaching periods for one faculty member that is longer than the limit.
+    A lunch break always ends a run. Entries with no faculty member are not counted."""
+    if not e.is_teaching() or not _set(e.faculty_code):
         return []
     busy = set(e.periods())
     for o in others:

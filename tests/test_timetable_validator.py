@@ -16,9 +16,19 @@ def test_activity_needs_no_faculty():
     assert validate(E(kind="activity", subject_code=None, faculty_code=None, room=None), []) == []
 
 
-def test_teaching_needs_subject_and_faculty():
-    assert any("faculty" in m for m in validate(E(faculty_code=None), []))
-    assert any("subject" in m for m in validate(E(subject_code=None), []))
+def test_theory_needs_subject_but_not_faculty():
+    assert any("subject" in m for m in validate(E(subject_code=None, faculty_code=None), []))
+    assert validate(E(faculty_code=None), []) == []
+
+
+def test_training_and_activity_need_nothing():
+    assert validate(E(kind="training", subject_code=None, faculty_code=None), []) == []
+    assert validate(E(kind="activity", subject_code=None, faculty_code=None), []) == []
+
+
+def test_blank_room_never_clashes():
+    other = E(id=2, section_id=99, room=None)
+    assert check_clashes(E(id=1, room=None), [other]) == []
 
 
 def test_day_and_period_range():
