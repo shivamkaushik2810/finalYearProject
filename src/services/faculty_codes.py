@@ -29,8 +29,9 @@ def active_faculty():
 
 
 def code_names():
-    """{code: display name}"""
-    return {f["code"]: f["name"] for f in active_faculty()}
+    """{code: display name}. A blank name shows the code instead."""
+    return {f["code"]: ((f.get("name") or "").strip() or f["code"])
+            for f in active_faculty()}
 
 
 def teacher_for_code(code):
