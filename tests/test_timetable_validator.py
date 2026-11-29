@@ -27,8 +27,8 @@ def test_training_and_activity_need_nothing():
 
 
 def test_blank_room_never_clashes():
-    other = E(id=2, section_id=99, room=None)
-    assert check_clashes(E(id=1, room=None), [other]) == []
+    other = E(id=2, section_id=99, room=None, faculty_code=None, subject_code="X1")
+    assert check_clashes(E(id=1, room=None, faculty_code=None, subject_code="X2"), [other]) == []
 
 
 def test_day_and_period_range():
