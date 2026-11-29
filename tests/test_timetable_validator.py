@@ -1,4 +1,4 @@
-from src.services.timetable_validator import Entry, check_consecutive, validate
+from src.services.timetable_validator import Entry, check_clashes, check_consecutive, validate
 
 
 def E(**kw):
