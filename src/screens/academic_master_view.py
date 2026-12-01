@@ -4,6 +4,7 @@ import streamlit as st
 
 from src.screens.academic_master_branches_form import show_branch_forms
 from src.screens.academic_master_subjects_form import show_subject_forms
+from src.screens.academic_master_teachers_form import show_teacher_forms
 from src.screens.academic_master_courses_form import show_course_forms
 from src.services import am_courses_service as courses
 from src.services import am_years_service as years
@@ -31,6 +32,7 @@ def show_academic_master_view():
     show_course_forms()
     show_branch_forms()
     show_subject_forms()
+    show_teacher_forms()
     st.divider()
     st.caption("Other tables are read-only for now. Their forms follow in later releases.")
     choice = st.selectbox("Table", list(VIEWS.keys()), key="am_view_choice")
