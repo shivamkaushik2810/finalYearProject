@@ -2,6 +2,7 @@
 import pandas as pd
 import streamlit as st
 
+from src.screens.academic_master_branches_form import show_branch_forms
 from src.screens.academic_master_courses_form import show_course_forms
 from src.services import am_courses_service as courses
 from src.services import am_years_service as years
@@ -27,6 +28,7 @@ VIEWS = {
 def show_academic_master_view():
     st.header("Academic master")
     show_course_forms()
+    show_branch_forms()
     st.divider()
     st.caption("Other tables are read-only for now. Their forms follow in later releases.")
     choice = st.selectbox("Table", list(VIEWS.keys()), key="am_view_choice")
