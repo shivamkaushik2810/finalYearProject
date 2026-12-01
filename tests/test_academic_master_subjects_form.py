@@ -14,7 +14,8 @@ BRANCH = {"id": "b1", "course_id": "k1", "branch_code": "CSE", "branch_name": "C
 @pytest.fixture(autouse=True)
 def _setup(fake_db, monkeypatch):
     fake_db.tables["am_courses"] = [dict(COURSE), dict(OTHER)]
-    fake_db.tables["am_branches"] = [dict(BRANCH)]
+    fake_db.tables["am_branches"] = [dict(BRANCH),
+        {"id": "b2", "course_id": "k2", "branch_code": "MCS", "branch_name": "MCS", "is_active": True}]
     fake_db.tables["am_subjects"] = []
     fake_db.tables["am_audit_logs"] = []
     monkeypatch.setattr(access.st, "session_state", {"admin_data": {"id": 1}})
