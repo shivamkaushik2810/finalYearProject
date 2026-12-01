@@ -9,8 +9,10 @@ from src.ui.admin_theme import (
 )
 from src.components.footer import footer_dashboard
 from src.components.timetable import admin_timetable_manager
+from src.components.gender_analytics_ui import admin_gender_tab
 from src.components.student_analytics_ui import student_analytics_tab
 from src.components.timetable_editor_ui import show_timetable_editor
+from src.screens.academic_master_view import show_academic_master_view
 from src.components.faculty_absence_ui import show_faculty_absences
 from src.components.substitution_dashboard_ui import show_substitution_dashboard
 from src.components.term_manager import admin_term_manager
@@ -320,6 +322,8 @@ def admin_dashboard():
         admin_accounts_panel()
     elif choice == "timetable_editor":
         show_timetable_editor()
+    elif choice == "academic_master":
+        show_academic_master_view()
     elif choice == "absences":
         show_faculty_absences()
     elif choice == "substitutions":
@@ -336,6 +340,8 @@ def admin_dashboard():
         show_defaulter_email_panel(teacher_id=None, key="admin_def")
     elif choice == "feedback":
         _feedback_panel()
+    elif choice == "gender":
+        admin_gender_tab()
     elif choice == "audit":
         admin_audit_panel()
     elif choice == "exports":
