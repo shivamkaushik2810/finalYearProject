@@ -2,6 +2,7 @@
 import pandas as pd
 import streamlit as st
 
+from src.screens.academic_master_courses_form import show_course_forms
 from src.services import am_courses_service as courses
 from src.services import am_years_service as years
 from src.services import am_branches_service as branches
@@ -25,7 +26,9 @@ VIEWS = {
 
 def show_academic_master_view():
     st.header("Academic master")
-    st.caption("Read-only. Changes are made through the forms in the next release.")
+    show_course_forms()
+    st.divider()
+    st.caption("Other tables are read-only for now. Their forms follow in later releases.")
     choice = st.selectbox("Table", list(VIEWS.keys()), key="am_view_choice")
     active_only = st.checkbox("Show active only", value=True, key="am_view_active")
     try:
