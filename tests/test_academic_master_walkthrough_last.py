@@ -94,6 +94,9 @@ def test_assignment_succeeds_after_approval(db, monkeypatch):
     at = _run(monkeypatch)
     _press(at, "Assign")
     assert not at.exception
-    assert any("assigned" in m.lower() or "session" in m.lower() or "required" in m.lower()
-               for m in _messages(at)) or db.tables["am_faculty_assignments"] == [] \
-        or db.tables["am_faculty_assignments"][0]["status"] == "active"
+    rows = db.tables["am_faculty_assignments"]
+    assert len(rows) == 1
+    assert rows[0]["status"] == "active"
+    assert rows[0]["teacher_id"] == "t1"
+    assert rows[0]["section_id"] == "sec1"
+
