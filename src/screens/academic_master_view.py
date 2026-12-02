@@ -1,4 +1,6 @@
 """Read-only Academic master view. Writes come in Phase 4 step 2."""
+import os
+
 import pandas as pd
 import streamlit as st
 
@@ -17,6 +19,11 @@ from src.services import am_teachers_service as teachers
 from src.services import am_eligibility_service as eligibility
 from src.services import am_assignments_service as assignments
 
+def writes_enabled():
+    """Forms are shown only when AM_WRITES_ENABLED is 1. Default is read-only."""
+    return os.environ.get("AM_WRITES_ENABLED", "0").strip() == "1"
+
+
 VIEWS = {
     "Courses": courses.list_courses,
     "Branches": branches.list_branches,
@@ -31,14 +38,17 @@ VIEWS = {
 
 def show_academic_master_view():
     st.header("Academic master")
-    show_course_forms()
-    show_branch_forms()
-    show_subject_forms()
-    show_teacher_forms()
-    show_eligibility_forms()
-    show_assignment_forms()
-    st.divider()
-    st.caption("Other tables are read-only for now. Their forms follow in later releases.")
+    if writes_enabled():
+        show_course_forms()
+        show_branch_forms()
+        show_subject_forms()
+        show_teacher_forms()
+        show_eligibility_forms()
+        show_assignment_forms()
+        st.divider()
+        st.caption("Writes are ENABLED. Every change is saved to the live database.")
+    else:
+        st.info("Read-only view. Changes are disabled in this build.")
     choice = st.selectbox("Table", list(VIEWS.keys()), key="am_view_choice")
     active_only = st.checkbox("Show active only", value=True, key="am_view_active")
     try:

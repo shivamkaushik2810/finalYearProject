@@ -15,3 +15,8 @@ sys.modules["src.database.config"] = _mod        # every module now talks to the
 def fake_db():
     _fake.reset()
     return _fake
+
+
+@pytest.fixture(autouse=True)
+def _am_writes_on_for_tests(monkeypatch):
+    monkeypatch.setenv("AM_WRITES_ENABLED", "1")
