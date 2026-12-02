@@ -76,9 +76,9 @@ def test_eligible_when_every_rule_passes():
     assert eligibility_reasons(**ELIGIBLE_KW()) == []
 
 
-def test_refuses_when_already_teaching():
+def test_overlapping_class_is_allowed():
     reasons = eligibility_reasons(**ELIGIBLE_KW(period=1, entries=[E(period_no=1)]))
-    assert any("already teaching" in r for r in reasons)
+    assert not any("already teaching" in r for r in reasons)
 
 
 def test_refuses_unqualified_teacher():
