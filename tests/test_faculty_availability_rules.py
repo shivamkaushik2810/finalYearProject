@@ -97,19 +97,10 @@ def test_refuses_unapproved_teacher():
     assert any("not approved" in r for r in eligibility_reasons(**ELIGIBLE_KW(teacher_status="pending")))
 
 
-def test_refuses_when_limits_are_not_set():
-    assert "workload limits are not set" in eligibility_reasons(**ELIGIBLE_KW(limits=None))
 
 
-def test_refuses_when_daily_limit_would_be_exceeded():
-    kw = ELIGIBLE_KW(limits={"max_daily": 1, "max_weekly": 20}, entries=[E(period_no=1)], period=5)
-    assert any("daily limit" in r for r in eligibility_reasons(**kw))
 
 
-def test_refuses_when_weekly_limit_would_be_exceeded():
-    ents = [E(period_no=1, weekday=2), E(period_no=2, weekday=3)]
-    kw = ELIGIBLE_KW(limits={"max_daily": 6, "max_weekly": 2}, entries=ents, period=5)
-    assert any("weekly limit" in r for r in eligibility_reasons(**kw))
 
 
 def test_refuses_during_approved_absence_and_unavailability():
@@ -136,3 +127,9 @@ def test_validate_limits_rules():
     assert validate_limits(9, 20)
     assert validate_limits(6, 49)
     assert validate_limits(10, 8)
+
+
+def test_workload_limits_never_block_assignment():
+    assert eligibility_reasons(**ELIGIBLE_KW(limits=None)) == []
+    kw = ELIGIBLE_KW(limits={"max_daily": 1, "max_weekly": 1}, entries=[E(period_no=2)], period=5)
+    assert eligibility_reasons(**kw) == []

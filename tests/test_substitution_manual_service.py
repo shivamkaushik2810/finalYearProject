@@ -38,6 +38,7 @@ def _setup(fake_db):
     fake_db.tables["teacher_codes"] = [
         {"code": "RM", "teacher_id": T_RM}, {"code": "PS", "teacher_id": T_PS},
         {"code": "VK", "teacher_id": T_VK}]
+    fake_db.tables["faculty"] = [{"faculty_code": c["code"], "name": c["code"], "teacher_id": c["teacher_id"], "admin_id": None, "is_active": True} for c in fake_db.tables["teacher_codes"]]
     fake_db.tables["faculty_subject_qualifications"] = [
         {"teacher_id": T_PS, "subject_code": "BCS 603", "level": "secondary", "is_active": True},
         {"teacher_id": T_VK, "subject_code": "BCS 603", "level": "trained", "is_active": True}]
@@ -72,9 +73,8 @@ def test_override_passes_the_new_teacher_to_the_database(_setup):
 
 
 def test_ineligible_override_is_refused_without_force(_setup):
-    _setup.tables["faculty_limits"] = [
-        {"teacher_id": T_RM, "max_daily_periods": 6, "max_weekly_periods": 20},
-        {"teacher_id": T_PS, "max_daily_periods": 6, "max_weekly_periods": 20}]
+    _setup.tables["faculty_subject_qualifications"] = [
+        q for q in _setup.tables["faculty_subject_qualifications"] if q["teacher_id"] != T_VK]
     with pytest.raises(msvc.ManualError) as info:
         msvc.override_substitution(ADMIN, 1, T_VK, "Covering for illness")
     assert "Not eligible" in str(info.value)
@@ -82,9 +82,8 @@ def test_ineligible_override_is_refused_without_force(_setup):
 
 
 def test_forced_override_records_why_it_was_ineligible(_setup):
-    _setup.tables["faculty_limits"] = [
-        {"teacher_id": T_RM, "max_daily_periods": 6, "max_weekly_periods": 20},
-        {"teacher_id": T_PS, "max_daily_periods": 6, "max_weekly_periods": 20}]
+    _setup.tables["faculty_subject_qualifications"] = [
+        q for q in _setup.tables["faculty_subject_qualifications"] if q["teacher_id"] != T_VK]
     msvc.override_substitution(ADMIN, 1, T_VK, "Covering for illness", force=True)
     _, params = _action(_setup, "faculty_substitution_override")
     assert "[forced:" in params["p_reason"]
@@ -95,7 +94,7 @@ def test_consecutive_refusal_from_database_is_clear(_setup):
         raise Exception("CONSECUTIVE: VK would teach more than 3 periods in a row")
     _setup.rpcs["faculty_substitution_override"] = boom
     with pytest.raises(msvc.ManualError) as info:
-        msvc.override_substitution(ADMIN, 1, T_VK, "Covering for illness")
+        msvc.override_substitution(ADMIN, 1, T_VK, "Covering for illness", force=True)
     assert "more than 3" in str(info.value)
 
 

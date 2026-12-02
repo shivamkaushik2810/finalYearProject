@@ -117,11 +117,5 @@ def eligibility_reasons(*, code, subject_code, weekday, period, on_date, entries
         reasons.append("marked unavailable at this time")
     if period in absent_periods(absences, on_date):
         reasons.append("on approved absence at this time")
-    if limits is None:
-        reasons.append("workload limits are not set")
-    else:
-        if teaching_load(entries, code, weekday) + extra > limits["max_daily"]:
-            reasons.append(f"would exceed the daily limit of {limits['max_daily']} periods")
-        if teaching_load(entries, code) + extra > limits["max_weekly"]:
-            reasons.append(f"would exceed the weekly limit of {limits['max_weekly']} periods")
+    # Workload limits do not block assignment (college rule). teaching_load remains for reports.
     return reasons

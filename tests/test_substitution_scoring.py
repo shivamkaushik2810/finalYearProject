@@ -125,12 +125,11 @@ def test_same_teacher_may_cover_two_sections_in_one_period():
     assert statuses == ["assigned", "assigned"]
 
 
-def test_weekly_limit_stops_a_second_class():
+def test_no_weekly_limit_in_planner_second_class_is_assigned():
     pool = {"RM": PROF("RM", max_weekly=1)}
     slots = [SLOT(period=1, section="3D"), SLOT(period=2, section="3E")]
     decisions = plan_day(slots, pool, [], W, DAY)
-    assert [d["status"] for d in decisions] == ["assigned", "unassigned"]
-    assert "weekly limit" in decisions[1]["reasons"]
+    assert [d["status"] for d in decisions] == ["assigned", "assigned"]
 
 
 def test_slot_with_fewest_candidates_is_decided_first():
