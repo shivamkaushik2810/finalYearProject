@@ -128,7 +128,7 @@ def override_substitution(admin_id, sub_id, teacher_id, reason, force=False):
         if not force:
             raise ManualError("Not eligible: " + "; ".join(res["reasons"])
                               + ". Tick 'Override anyway' and give a reason to proceed.")
-        note += " [forced: " + "; ".join(res["reasons"]) + "]"
+        note = "[forced: " + "; ".join(res["reasons"]) + "] " + note
     try:
         supabase.rpc("faculty_substitution_override", {
             "p_id": int(sub_id), "p_teacher_id": str(teacher_id),

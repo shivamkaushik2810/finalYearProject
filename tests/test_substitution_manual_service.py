@@ -86,7 +86,7 @@ def test_forced_override_records_why_it_was_ineligible(_setup):
         q for q in _setup.tables["faculty_subject_qualifications"] if q["teacher_id"] != T_VK]
     msvc.override_substitution(ADMIN, 1, T_VK, "Covering for illness", force=True)
     _, params = _action(_setup, "faculty_substitution_override")
-    assert "[forced:" in params["p_reason"]
+    assert params["p_reason"].startswith("[forced:")
 
 
 def test_consecutive_refusal_from_database_is_clear(_setup):
