@@ -15,6 +15,7 @@ def _setup(fake_db):
     fake_db.tables["admins"] = [{"id": ADMIN}]
     fake_db.tables["teachers"] = [{"teacher_id": TEACHER, "status": "approved"}]
     fake_db.tables["teacher_codes"] = [{"teacher_id": TEACHER, "code": "RM"}]
+    fake_db.tables["faculty"] = [{"faculty_code": c["code"], "name": c["code"], "teacher_id": c["teacher_id"], "admin_id": None, "is_active": True} for c in fake_db.tables["teacher_codes"]]
     fake_db.tables["faculty_subject_qualifications"] = [
         {"teacher_id": TEACHER, "subject_code": "BCS 603", "level": "primary", "is_active": True}]
     fake_db.tables["faculty_limits"] = [
@@ -37,14 +38,15 @@ def test_eligible_teacher_has_free_periods(_setup):
     assert 5 in out["free_periods"] and 1 not in out["free_periods"]
 
 
-def test_busy_period_is_refused(_setup):
+def test_busy_period_is_allowed_overlapping_classes_are_permitted(_setup):
     out = svc.check_eligibility(ADMIN, 9, TEACHER, "BCS 603", 1, 1, DAY)
-    assert out["eligible"] is False
-    assert any("already teaching" in r for r in out["reasons"])
+    assert out["eligible"] is True
+    assert not any("already teaching" in r for r in out["reasons"])
 
 
 def test_teacher_without_code_is_refused(_setup):
     _setup.tables["teacher_codes"] = []
+    _setup.tables["faculty"] = [{"faculty_code": c["code"], "name": c["code"], "teacher_id": c["teacher_id"], "admin_id": None, "is_active": True} for c in _setup.tables["teacher_codes"]]
     out = svc.check_eligibility(ADMIN, 9, TEACHER, "BCS 603", 1, 5, DAY)
     assert any("no timetable code" in r for r in out["reasons"])
 

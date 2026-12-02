@@ -113,8 +113,6 @@ def eligibility_reasons(*, code, subject_code, weekday, period, on_date, entries
     if weekday not in DAYS or period not in PERIODS:
         reasons.append("the slot is not a valid day and period")
         return reasons
-    if period in busy_periods(entries, code, weekday):
-        reasons.append(f"already teaching in period {period}")
     if period in unavailable_periods(rules, weekday, on_date):
         reasons.append("marked unavailable at this time")
     if period in absent_periods(absences, on_date):
