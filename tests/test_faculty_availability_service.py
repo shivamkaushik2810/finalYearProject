@@ -38,10 +38,15 @@ def test_eligible_teacher_has_free_periods(_setup):
     assert 5 in out["free_periods"] and 1 not in out["free_periods"]
 
 
-def test_busy_period_is_allowed_overlapping_classes_are_permitted(_setup):
+def test_busy_period_refused_for_automatic_planner(_setup):
     out = svc.check_eligibility(ADMIN, 9, TEACHER, "BCS 603", 1, 1, DAY)
+    assert out["eligible"] is False
+    assert any("already teaching" in r for r in out["reasons"])
+
+
+def test_busy_period_allowed_for_manual_override(_setup):
+    out = svc.check_eligibility(ADMIN, 9, TEACHER, "BCS 603", 1, 1, DAY, block_overlap=False)
     assert out["eligible"] is True
-    assert not any("already teaching" in r for r in out["reasons"])
 
 
 def test_teacher_without_code_is_refused(_setup):

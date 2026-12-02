@@ -76,9 +76,14 @@ def test_eligible_when_every_rule_passes():
     assert eligibility_reasons(**ELIGIBLE_KW()) == []
 
 
-def test_overlapping_class_is_allowed():
-    reasons = eligibility_reasons(**ELIGIBLE_KW(period=1, entries=[E(period_no=1)]))
-    assert not any("already teaching" in r for r in reasons)
+def test_overlap_refused_for_automatic_planner_by_default():
+    kw = ELIGIBLE_KW(period=1, entries=[E(period_no=1)])
+    assert any("already teaching" in r for r in eligibility_reasons(**kw))
+
+
+def test_overlap_allowed_for_manual_override():
+    kw = ELIGIBLE_KW(period=1, entries=[E(period_no=1)])
+    assert eligibility_reasons(**kw, block_overlap=False) == []
 
 
 def test_refuses_unqualified_teacher():

@@ -117,12 +117,11 @@ def test_absent_teacher_is_never_assigned():
     assert "no other teacher" in d["reasons"]
 
 
-def test_same_teacher_may_cover_two_sections_in_one_period():
+def test_planner_refuses_second_overlapping_section_for_same_teacher():
     pool = {"RM": PROF("RM")}
     slots = [SLOT(period=1, section="3D"), SLOT(period=1, section="3E")]
     decisions = plan_day(slots, pool, [], W, DAY)
-    statuses = sorted(d["status"] for d in decisions)
-    assert statuses == ["assigned", "assigned"]
+    assert sorted(d["status"] for d in decisions) == ["assigned", "unassigned"]
 
 
 def test_no_weekly_limit_in_planner_second_class_is_assigned():

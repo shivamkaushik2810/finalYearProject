@@ -99,13 +99,13 @@ def candidate_options(admin_id, version_id, sub_id):
     names = {str(t["teacher_id"]): t["name"]
              for t in supabase.table("teachers").select("teacher_id,name").execute().data or []}
     options = []
-    for c in supabase.table("teacher_codes").select("code,teacher_id").execute().data or []:
+    for c in _faculty_pairs():
         if c["code"] == row["original_teacher_code"]:
             continue
         tid = str(c["teacher_id"])
         try:
             res = avail.check_eligibility(admin_id, version_id, tid, row["subject_code"],
-                                          row["weekday"], row["period_no"], row["substitution_date"])
+                                          row["weekday"], row["period_no"], row["substitution_date"], block_overlap=False)
             eligible, reasons = res["eligible"], res["reasons"]
         except avail.PlanningError as exc:
             eligible, reasons = False, [str(exc)]
@@ -122,7 +122,7 @@ def override_substitution(admin_id, sub_id, teacher_id, reason, force=False):
         raise ManualError(err)
     row = _row(sub_id)
     res = avail.check_eligibility(admin_id, row["version_id"], str(teacher_id), row["subject_code"],
-                                  row["weekday"], row["period_no"], row["substitution_date"])
+                                  row["weekday"], row["period_no"], row["substitution_date"], block_overlap=False)
     note = reason.strip()
     if not res["eligible"]:
         if not force:
@@ -137,3 +137,10 @@ def override_substitution(admin_id, sub_id, teacher_id, reason, force=False):
         raise ManualError(_friendly(exc)) from exc
     notify_assigned(sub_id)
     return True
+
+
+def _faculty_pairs():
+    """(code, teacher_id) for every active faculty row linked to a login. Source: faculty table."""
+    from src.services.faculty_codes import active_faculty
+    return [{"code": f["code"], "teacher_id": f["teacher_id"]}
+            for f in active_faculty() if f["teacher_id"]]

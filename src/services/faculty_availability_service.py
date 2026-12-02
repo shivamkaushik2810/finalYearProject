@@ -56,7 +56,8 @@ def _absences(teacher_id):
              "end_date": _d(r["end_date"]), "periods": r.get("periods")} for r in rows]
 
 
-def check_eligibility(admin_id, version_id, teacher_id, subject_code, weekday, period, on_date):
+def check_eligibility(admin_id, version_id, teacher_id, subject_code, weekday, period, on_date,
+                      block_overlap=True):
     """Read-only. Returns eligible, the reasons it is not, and the teacher's free periods that day."""
     require_admin(admin_id)
     teacher = _teacher(teacher_id)
@@ -67,7 +68,8 @@ def check_eligibility(admin_id, version_id, teacher_id, subject_code, weekday, p
     reasons = eligibility_reasons(
         code=code, subject_code=subject_code, weekday=weekday, period=period, on_date=on_date,
         entries=entries, quals=_quals(teacher_id), rules=rules, absences=absences,
-        limits=_limits(teacher_id), teacher_status=teacher["status"])
+        limits=_limits(teacher_id), teacher_status=teacher["status"],
+        block_overlap=block_overlap)
     free = free_periods(code, weekday, on_date, entries, rules, absences)
     return {"eligible": not reasons, "reasons": reasons, "free_periods": free}
 

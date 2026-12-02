@@ -100,7 +100,7 @@ def teaching_load(entries, code, weekday=None):
 
 
 def eligibility_reasons(*, code, subject_code, weekday, period, on_date, entries, quals,
-                        rules, absences, limits, teacher_status, extra=1):
+                        rules, absences, limits, teacher_status, extra=1, block_overlap=True):
     """Empty list means eligible. Every reason is a hard stop; nothing here is a score."""
     reasons = []
     if teacher_status != "approved":
@@ -113,6 +113,8 @@ def eligibility_reasons(*, code, subject_code, weekday, period, on_date, entries
     if weekday not in DAYS or period not in PERIODS:
         reasons.append("the slot is not a valid day and period")
         return reasons
+    if block_overlap and period in busy_periods(entries, code, weekday):
+        reasons.append(f"already teaching in period {period}")
     if period in unavailable_periods(rules, weekday, on_date):
         reasons.append("marked unavailable at this time")
     if period in absent_periods(absences, on_date):
