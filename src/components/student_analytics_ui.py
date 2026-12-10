@@ -1,5 +1,7 @@
 import hashlib
 import io
+import os
+import traceback
 import json
 import math
 import time
@@ -8,7 +10,7 @@ import zipfile
 import pandas as pd
 import streamlit as st
 
-from src.database.config import supabase
+from src.services import am_student_scope as am
 
 from src.analytics.student_analytics import (
     AnalyticsConfig, DEFINITIONS, compute_all, subject_summary, export_tables,
@@ -22,6 +24,9 @@ from src.services.report_export import sections_pdf
 from src.analytics.ai_insights import interpret
 
 LEVEL_ICON = {"good": "✅", "info": "ℹ️", "warn": "⚠️", "alert": "🚨"}
+MAX_LIST = 300
+ALL_COURSES = "All courses"
+ALL_YEARS = "All years"
 
 
 def _pct(v):
@@ -40,115 +45,107 @@ def _show_chart(chart, stretch=True):
 
 def _log_error(where, e):
     print(f"Student analytics {where}: {type(e).__name__}")     # no student data in logs
+    if os.environ.get("SNAPCLASS_DEBUG_LOGS") == "1":
+        traceback.print_exc()                                    # local terminal only
 
 
 # ───────────────────────── entry point ─────────────────────────
 
-@st.cache_data(ttl=120, show_spinner=False)
-def _directory():
-    """Light list of every student's course / year / section (paged past the 1000-row cap)."""
-    rows, start = [], 0
-    while True:
-        chunk = (supabase.table("students").select("student_id, course, year, section")
-                 .order("student_id").range(start, start + 999).execute().data or [])
-        rows.extend(chunk)
-        if len(chunk) < 1000:
-            return rows
-        start += 1000
-
-
-def _n(v):
-    return str(v).strip().lower() if v not in (None, "") else ""
-
-
-def _opts(rows, field):
-    return sorted({str(r[field]).strip() for r in rows if r.get(field) not in (None, "")})
-
-
-MAX_LIST = 300
-
-
 def student_analytics_tab():
     st.header("🎓 Student Analytics")
-    st.caption("Every figure is calculated from the database records of the selected student. "
-               "Nothing here is sample data. Data may be up to 60 seconds old.")
+    st.caption("Sessions, sections, courses and years come from Academic Master. "
+               "Every figure is calculated from the database records of the selected student. "
+               "Nothing here is sample data.")
     if not st.session_state.get("admin_data"):
         st.error("Administrator access required.")
         return
     try:
-        sections = adb.get_sections()
-        directory = _directory()
-    except PermissionError:
-        st.error("Administrator access required.")
-        return
+        scope = am.load_scope()
     except Exception as e:
-        _log_error("sections", e)
-        st.error("Could not load the class list. Please try again.")
+        _log_error("scope", e)
+        st.error("Could not load Academic Master sessions and sections.")
         return
-    if not sections:
-        st.info("No students with a section were found.")
+    sessions = scope["sessions"]
+    if not sessions:
+        st.info("No academic sessions found in Academic Master.")
+        return
+
+    sess_by_id = {s["id"]: s for s in sessions}
+    with_students = [s["id"] for s in sessions if s.get("student_count", 0) > 0]
+    current = next((s["id"] for s in sessions if s.get("is_current")), None)
+    preferred = current if current in with_students else (with_students[0] if with_students else sessions[0]["id"])
+    options = [s["id"] for s in sessions]
+    session_id = st.selectbox(
+        "Academic session", options, index=options.index(preferred),
+        format_func=lambda i: (
+            f"{sess_by_id[i]['session_code']}"
+            f"{'  (current)' if sess_by_id[i].get('is_current') else ''}"
+            f"  ·  {sess_by_id[i].get('student_count', 0)} students"
+        ),
+        key="sa_session")
+
+    secs = am.sections_for(scope, session_id)
+    if not secs:
+        st.info("No section of this session has students yet.")
         return
 
     c1, c2 = st.columns(2)
-    course = c1.selectbox("Course", ["All courses"] + _opts(directory, "course"), key="sa_course")
-    pool = [d for d in directory if course == "All courses" or _n(d.get("course")) == _n(course)]
-    year = c2.selectbox("Year", ["All years"] + _opts(pool, "year"), key="sa_year")
-    pool = [d for d in pool if year == "All years" or _n(d.get("year")) == _n(year)]
+    courses = am.all_courses(scope)
+    course = c1.selectbox("Course", [ALL_COURSES] + courses, key="sa_course")
 
-    sec_counts = {}
-    for d in pool:
-        k = _n(d.get("section"))
-        if k:
-            sec_counts[k] = sec_counts.get(k, 0) + 1
-    valid = {k: v for k, v in sections.items() if _n(k) in sec_counts}
+    year_map = am.year_options(scope, course)
+    year_label = c2.selectbox("Year", [ALL_YEARS] + list(year_map), key="sa_year")
+    year = None if year_label == ALL_YEARS else year_map[year_label]
+
+    shown = am.filter_sections(secs, course, year)
+    if not shown:
+        st.warning("No sections match these filters.")
+        return
+    by_id = {s["id"]: s for s in shown}
 
     c3, c4 = st.columns(2)
     with c3:
-        section_key = st.selectbox("Section", sorted(valid.keys()), index=None, placeholder="Select a section",
-                                   format_func=lambda k: f"Section {k} ({sec_counts[_n(k)]} students)",
-                                   key=f"sa_section_{course}_{year}")
-    if not section_key:
-        st.info("Select a course, year and section to begin.")
+        section_id = st.selectbox(
+            "Section", list(by_id), index=None, placeholder="Select a section",
+            format_func=lambda i: am.section_label(by_id[i]),
+            key=f"sa_section_{session_id}_{course}_{year}")
+    if section_id is None:
+        st.info("Select a section to load its students.")
         return
-    with c4:
-        search = st.text_input("Search name or roll number", key=f"sa_search_{section_key}").strip().lower()
+    sec = by_id[section_id]
 
-    allowed = {d["student_id"] for d in pool if _n(d.get("section")) == _n(section_key)}
-    try:
-        students = [x for x in adb.get_students(section_key) if x["student_id"] in allowed]
-    except Exception as e:
-        _log_error("students", e)
-        st.error("Could not load students for this class.")
-        return
-    if search:
-        students = [x for x in students if search in (x.get("name") or "").lower()
-                    or search in str(x.get("roll_no") or "").lower()]
-    if not students:
+    with c4:
+        search = st.text_input("Search name or roll number",
+                               key=f"sa_search_{section_id}").strip().lower()
+    roster = sec["students"]
+    filtered = [x for x in roster
+                if not search or search in x["name"].lower() or search in x["roll_no"].lower()]
+    if not filtered:
         st.warning("No students match these filters.")
         return
-    if len(students) > MAX_LIST:
-        st.caption(f"Showing the first {MAX_LIST} of {len(students)} students. Narrow the filters or use the search box.")
-    cy = {d["student_id"]: d for d in directory}
-    by_id = {x["student_id"]: {**x, "course": cy.get(x["student_id"], {}).get("course"),
-                               "year": cy.get(x["student_id"], {}).get("year")} for x in students[:MAX_LIST]}
+    if len(filtered) > MAX_LIST:
+        st.caption(f"Showing the first {MAX_LIST} of {len(filtered)} students. Use the search box to narrow.")
+    stu_by_id = {x["student_id"]: x for x in filtered[:MAX_LIST]}
 
-    student_id = st.selectbox("Student", list(by_id.keys()), index=None, placeholder="Select a student",
-                              format_func=lambda i: f"{by_id[i]['name']} - {by_id[i].get('roll_no') or 'N/A'}",
-                              key=f"sa_student_{section_key}_{course}_{year}_{search}")
+    student_id = st.selectbox(
+        "Student", list(stu_by_id), index=None, placeholder="Select a student",
+        format_func=lambda i: f"{stu_by_id[i]['name']} - {stu_by_id[i]['roll_no'] or 'N/A'}",
+        key=f"sa_student_{section_id}_{search}")
     if student_id is None:
         st.info("Select a student to load their analytics.")
         return
-    _render_student(section_key, student_id, by_id[student_id])
+
+    section_label = f"{sec['code']} ({sess_by_id[session_id]['session_code']})"
+    _render_student(sec["code"], section_label, student_id, stu_by_id[student_id],
+                    [x["student_id"] for x in roster])
 
 
-# ───────────────────────── student view ─────────────────────────
-
-def _render_student(section_key, student_id, student):
+def _render_student(section_code, section_label, student_id, student, section_student_ids):
     try:
-        enrolled = adb.get_enrolled_subjects(section_key, student_id)
-        marks_rows = adb.get_marks(section_key, student_id)
+        enrolled = adb.get_enrolled_subjects(section_code, student_id)
+        marks_rows = adb.get_marks(section_code, student_id)
     except PermissionError:
-        st.error("You do not have access to this student's records.")
+        st.error("This student is not in the selected section.")
         return
     except Exception as e:
         _log_error("student load", e)
@@ -168,10 +165,10 @@ def _render_student(section_key, student_id, student):
                                       key=f"sa_subj_{k}")
         sel_fac = f2.multiselect("Faculty", sorted({s["faculty"] for s in enrolled}), default=[],
                                  placeholder="All faculty", key=f"sa_fac_{k}")
-        years = sorted({s.get("academic_year") for s in enrolled if s.get("academic_year")})
+        years_ay = sorted({s.get("academic_year") for s in enrolled if s.get("academic_year")})
         sems = sorted({s.get("semester") for s in enrolled if s.get("semester") is not None})
         y1, y2 = st.columns(2)
-        sel_year = y1.multiselect("Academic year", years, default=[], placeholder="All years", key=f"sa_year_{k}")
+        sel_year = y1.multiselect("Academic year", years_ay, default=[], placeholder="All years", key=f"sa_year_{k}")
         sel_sem = y2.multiselect("Semester", sems, default=[], placeholder="All semesters", key=f"sa_sem_{k}")
         d1, d2, d3 = st.columns(3)
         start = d1.date_input("From", value=None, key=f"sa_from_{k}")
@@ -180,8 +177,8 @@ def _render_student(section_key, student_id, student):
         t1, t2 = st.columns(2)
         att_target = t1.slider("Attendance target (%)", 50, 95, 75, 5, key=f"sa_att_t_{k}")
         marks_target = t2.slider("Marks target (%)", 30, 80, 50, 5, key=f"sa_mk_t_{k}")
-        if not years and not sems:
-            st.caption("No subject has an academic year or semester yet. Set them in Admin > Academic Terms.")
+        if not years_ay and not sems:
+            st.caption("No subject has an academic year or semester yet. Set them in Academic Master.")
 
     chosen = [i for i in sel_subjects
               if (not sel_fac or subj_map[i]["faculty"] in sel_fac)
@@ -197,9 +194,9 @@ def _render_student(section_key, student_id, student):
 
     try:
         with st.spinner("Loading records..."):
-            att_rows = adb.get_attendance(section_key, student_id, None if all_selected else chosen, start, end)
-            section_agg = adb.get_section_marks_agg(section_key, None if all_selected else chosen, start, end, sel_exam or None)
-            section_rows = [] if section_agg is not None else adb.get_section_marks(section_key)
+            att_rows = adb.get_attendance(section_code, student_id,
+                                          None if all_selected else chosen, start, end)
+            section_rows = adb.get_marks_for_students(section_student_ids)
     except Exception as e:
         _log_error("records", e)
         st.error("Could not load attendance and marks. Please try again.")
@@ -207,9 +204,11 @@ def _render_student(section_key, student_id, student):
 
     cfg = AnalyticsConfig(attendance_target=float(att_target), marks_target=float(marks_target))
     m = compute_all(att_rows, marks_rows, section_rows, [subj_map[i] for i in chosen], student_id, cfg,
-                    start=start, end=end, subject_ids=None if all_selected else chosen, exam_types=sel_exam or None, section_agg=section_agg)
+                    start=start, end=end, subject_ids=None if all_selected else chosen,
+                    exam_types=sel_exam or None, section_agg=None)
 
-    st.markdown(f"### {student['name']}  ·  Roll {student.get('roll_no') or 'N/A'}  ·  {student.get('course') or ''} Year {student.get('year') or '-'}  ·  Section {section_key}")
+    st.markdown(f"### {student['name']}  ·  Roll {student.get('roll_no') or 'N/A'}  ·  "
+                f"{student.get('course') or ''} · {student.get('year') or '-'}  ·  Section {section_label}")
     _kpis(m, cfg)
 
     t_over, t_chart, t_stat, t_trend, t_ins, t_exp = st.tabs(
@@ -225,7 +224,7 @@ def _render_student(section_key, student_id, student):
     with t_ins:
         _insights(m)
     with t_exp:
-        _export(m, student, section_key, cfg)
+        _export(m, student, section_label, cfg)
 
 
 def _kpis(m, cfg):

@@ -93,11 +93,23 @@ def get_students(section_key):
     return _students_cached(tuple(secs[section_key]["raw"]))
 
 
+import re
+
+_UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
+
+
 def _verify(section_key, student_id):
+    """Academic Master section IDs check students.section_id. Legacy text sections use the old check."""
+    if _UUID_RE.match(str(section_key)):
+        res = (supabase.table("students").select("student_id")
+               .eq("student_id", student_id).eq("section_id", section_key)
+               .limit(1).execute())
+        if not res.data:
+            raise PermissionError("The student is not in the selected section.")
+        return
     student = next((s for s in get_students(section_key) if s["student_id"] == student_id), None)
     if not student:
         raise PermissionError("The student is not in the selected section.")
-    return student
 
 
 def _check_date(d, label):
@@ -188,3 +200,11 @@ def get_section_marks(section_key):
     """Fallback when the SQL function is not installed: raw rows for the whole section."""
     students = get_students(section_key)
     return _section_marks_cached(tuple(s["student_id"] for s in students))
+
+def get_marks_for_students(student_ids):
+    """Raw marks for a given list of students (used for section comparison from Academic Master)."""
+    require_admin()
+    ids = tuple(str(i) for i in student_ids if i)
+    if not ids:
+        return []
+    return _section_marks_cached(ids)
