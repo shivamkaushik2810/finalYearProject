@@ -21,10 +21,17 @@ def published_entries(version_id):
 
 
 def section_code_for_student(year, section):
-    digits = re.sub(r"\D", "", str(year or ""))
+    """Maps a student's year and section to the timetable section code.
+    Year 1 codes are the section itself (A, C1, P1). Years 2 to 4 are the year digit
+    followed by the letter (2A, 3D, 4D). A section already carrying the year digit is used as-is."""
     sec = str(section or "").strip().upper()
+    digits = re.sub(r"\D", "", str(year or ""))
     if not digits or not sec:
         return None
+    if digits == "1":
+        return sec
+    if sec.startswith(digits):
+        return sec
     return f"{digits}{sec}"
 
 
@@ -47,15 +54,26 @@ def entries_for_teacher(entries, code):
 
 
 def publish_version(admin_id, version_id):
+    """Dry-run first. Publish only when the dry run reports no issues."""
     require_admin(admin_id)
+    args = {"p_version_id": int(version_id), "p_admin_id": int(admin_id)}
     try:
-        supabase.rpc("timetable_publish", {"p_version_id": int(version_id),
-                                           "p_actor": str(admin_id)}).execute()
+        check = supabase.rpc("publish_full_timetable", {**args, "p_dry_run": True}).execute().data
+        if isinstance(check, list):
+            check = check[0] if check else {}
+        issues = (check or {}).get("issues") or []
+        if issues:
+            rules = ", ".join(sorted({i.get("rule", "unknown") for i in issues}))
+            raise PublishError(f"Not published. Fix these first: {rules}.")
+        supabase.rpc("publish_full_timetable", {**args, "p_dry_run": False}).execute()
+    except PublishError:
+        raise
     except Exception as exc:
         msg = str(exc)
-        if "only a draft" in msg:
+        print(f"publish failed: {type(exc).__name__}: {msg[:200]}")
+        if "Only a draft" in msg:
             raise PublishError("Only a draft can be published.") from exc
-        if "empty" in msg:
+        if "no entries" in msg:
             raise PublishError("An empty timetable cannot be published.") from exc
         raise PublishError("The database refused the publish. Nothing changed.") from exc
     return True

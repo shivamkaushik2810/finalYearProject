@@ -10,9 +10,8 @@ def _rows(table, cols, **eq):
     return q.execute().data or []
 
 
-def compare(entries, legacy_sections, am_sections, am_subjects, am_teachers, mappings, assignments):
+def compare(entries, am_sections, am_subjects, am_teachers, mappings, assignments):
     """Pure comparison. Returns lists of differences; changes nothing."""
-    legacy_code = {str(s["id"]): s.get("code") for s in legacy_sections}
     am_sec = {str(s["id"]): s.get("section_code") for s in am_sections}
     am_sub = {str(s["id"]): s.get("subject_code") for s in am_subjects}
     active_teachers = {t.get("faculty_code") for t in am_teachers if t.get("is_active")}
@@ -23,7 +22,7 @@ def compare(entries, legacy_sections, am_sections, am_subjects, am_teachers, map
 
     draft = {}
     for e in entries:
-        key = (legacy_code.get(str(e["section_id"])), e.get("subject_code"))
+        key = (am_sec.get(str(e["am_section_id"])), e.get("subject_code"))
         draft.setdefault(key, set()).add(e.get("faculty_code"))
 
     return {
@@ -38,10 +37,9 @@ def compare(entries, legacy_sections, am_sections, am_subjects, am_teachers, map
 def build_report(version_id):
     """Reads everything it needs with select only, then compares. Writes nothing."""
     require_admin()
-    entries = _rows("timetable_entries", "section_id,subject_code,faculty_code", version_id=version_id)
+    entries = _rows("timetable_entries", "am_section_id,subject_code,faculty_code", version_id=version_id)
     return compare(
         entries,
-        _rows("sections", "id,code"),
         _rows("am_sections", "id,section_code"),
         _rows("am_subjects", "id,subject_code"),
         _rows("am_teachers", "faculty_code,is_active"),

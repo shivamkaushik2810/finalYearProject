@@ -11,8 +11,11 @@ def _message(exc):
 
 
 def list_sections():
-    return (supabase.table("sections").select("id,code").eq("is_active", True)
-            .order("code").execute().data or [])
+    """Active Academic master sections. 'code' is the key the editor uses."""
+    return (supabase.table("am_sections")
+            .select("id,code:section_code,semester_number")
+            .eq("is_active", True).order("section_code")
+            .execute().data or [])
 
 
 def create_blank_version(actor, label):
@@ -31,7 +34,7 @@ def add_entry(actor, version_id, fields):
     try:
         res = supabase.rpc("timetable_add_entry", {
             "p_version_id": int(version_id),
-            "p_section_id": int(fields["section_id"]),
+            "p_section_id": str(fields["section_id"]),
             "p_weekday": int(fields["weekday"]),
             "p_period_no": int(fields["period_no"]),
             "p_block_len": int(fields["block_len"]),
