@@ -10,6 +10,7 @@ import uuid
 
 from src.database.config import supabase
 from src.services import email_service as es
+from src.services.email_switch import notification_emails_enabled
 
 log = logging.getLogger("snapclass.email")
 
@@ -88,6 +89,8 @@ def _build_job(logs, subject_name, subject_code, teacher_name, teacher_email,
 def enqueue_attendance_emails(logs, subject_name, subject_code, teacher_name,
                               teacher_email, timestamp, enrolled):
     """Queue emails for the given (newly inserted) logs. Returns job id or None."""
+    if not notification_emails_enabled():
+        return None
     if not logs:
         return None
     key = f"{logs[0]['subject_id']}|{timestamp}"

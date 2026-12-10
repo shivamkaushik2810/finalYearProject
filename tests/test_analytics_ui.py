@@ -14,6 +14,26 @@ def _at():
     return AppTest.from_function(_app, default_timeout=60)
 
 
+def seed_academic_master(fake_db):
+    """Academic Master rows that the analytics screen reads (sessions, sections, courses, years).
+    Students 1 and 2 are in section A, student 3 in section B, student 4 has no section."""
+    fake_db.tables["am_sessions"] = [
+        {"id": "sess-1", "session_code": "2026-27", "is_current": True, "start_date": "2026-07-01"}]
+    fake_db.tables["am_sections"] = [
+        {"id": "sec-A", "section_code": "A", "academic_session_id": "sess-1"},
+        {"id": "sec-B", "section_code": "B", "academic_session_id": "sess-1"}]
+    fake_db.tables["am_courses"] = [
+        {"id": "c-btech", "course_code": "BTECH", "course_name": "B.Tech", "is_active": True}]
+    fake_db.tables["am_academic_years"] = [
+        {"id": "y3", "course_id": "c-btech", "year_number": 3, "year_name": "Third Year", "is_active": True}]
+    place = {1: "sec-A", 2: "sec-A", 3: "sec-B"}
+    for stu in fake_db.tables["students"]:
+        if stu["student_id"] in place:
+            stu["section_id"] = place[stu["student_id"]]
+            stu["course_id"] = "c-btech"
+            stu["year_id"] = "y3"
+
+
 @pytest.fixture(autouse=True)
 def _clean():
     st.cache_data.clear()
@@ -26,6 +46,7 @@ def admin_app(fake_db):
     st.cache_data.clear()
     st.cache_resource.clear()
     seed(fake_db)
+    seed_academic_master(fake_db)
     at = _at()
     at.session_state["admin_data"] = {"id": 1, "name": "Admin", "username": "admin"}
     return at
@@ -40,7 +61,7 @@ def test_empty_database_shows_message(fake_db):
     at = _at()
     at.session_state["admin_data"] = {"id": 1}
     at.run()
-    assert not at.exception and "No students with a section" in at.info[0].value
+    assert not at.exception and "No academic sessions found" in at.info[0].value
 
 
 def test_database_failure_is_reported_not_crashed(fake_db):
@@ -49,7 +70,7 @@ def test_database_failure_is_reported_not_crashed(fake_db):
     at = _at()
     at.session_state["admin_data"] = {"id": 1}
     at.run()
-    assert not at.exception and any("Could not load the class list" in e.value for e in at.error)
+    assert not at.exception and any("Could not load Academic Master sessions" in e.value for e in at.error)
 
 
 def test_selecting_section_and_student_shows_correct_kpis(admin_app):

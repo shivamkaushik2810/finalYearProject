@@ -200,6 +200,7 @@ def test_approve_excuses_only_absences_in_range(base):
     assert req["status"] == "approved" and req["reviewed_by"] == TEACHER
     in_range, outside, present = base.tables["attendance_logs"]
     assert in_range.get("is_excused") is True
+    assert in_range.get("status") == "excused"
     assert outside.get("is_excused") is not True
     assert present.get("is_excused") is not True
 

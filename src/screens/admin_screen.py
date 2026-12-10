@@ -2,15 +2,22 @@ import html
 
 import pandas as pd
 import streamlit as st
+from datetime import date
 
 from src.ui.base_layout import style_background_dashboard, style_base_layout
 from src.ui.admin_theme import (
     ADMIN_PAGES, inject_admin_theme, page_header, sidebar_brand, login_brand,
 )
 from src.components.footer import footer_dashboard
-from src.components.timetable import admin_timetable_manager
+from src.services.am_filter_values import allowed_values
+from src.services.attendance_summary import summarize
+
+from src.components.gender_analytics_ui import admin_gender_tab
 from src.components.student_analytics_ui import student_analytics_tab
-from src.components.term_manager import admin_term_manager
+from src.components.timetable_editor_ui import show_timetable_editor
+from src.screens.academic_master_view import show_academic_master_view
+from src.components.faculty_absence_ui import show_faculty_absences
+from src.components.substitution_dashboard_ui import show_substitution_dashboard
 from src.components.section_analytics import show_section_analytics
 from src.components.teacher_session_history import show_teacher_session_history
 from src.components.defaulter_emails import show_defaulter_email_panel
@@ -19,17 +26,35 @@ from src.components.admin_accounts import admin_accounts_panel
 from src.components.admin_audit import admin_audit_panel
 from src.components.admin_system import admin_system_panel
 from src.components.admin_exports import admin_exports_panel
-from src.components.defaulter_email import defaulter_email_panel
 from src.database.config import supabase
 from src.database.db import admin_login, get_teachers_by_status, set_teacher_status
 from src.services.report_export import df_pdf
 from src.services.email_service import _send
 
 
+# Academic sessions. Keep these in line with the Academic Master page.
+# When a new session is added there, add it here too.
+SESSIONS = {
+    "2026-27": (date(2026, 7, 1), date(2027, 6, 30)),
+    "2027-28": (date(2027, 7, 1), date(2028, 6, 30)),
+}
+
+
 def admin_screen():
     style_background_dashboard()
     style_base_layout()
     inject_admin_theme()
+    st.markdown(
+        "<style>"
+        "[data-testid='stToolbar'],[data-testid='stToolbarActions'],[data-testid='stHeader'] {visibility:visible!important;display:flex!important;}"
+        "header[data-testid='stHeader']{background:transparent!important;}"
+        "[data-testid='stSidebarCollapsedControl'],[data-testid='stExpandSidebarButton'],"
+        "[data-testid='collapsedControl'],[data-testid='stSidebarCollapseButton'] button{"
+        "visibility:visible!important;display:flex!important;opacity:1!important;z-index:999999!important;"
+        "background:#FFFFFF!important;border:1px solid #CBD5E1!important;border-radius:8px!important;}"
+        "[data-testid='stSidebarCollapsedControl'] svg,[data-testid='stExpandSidebarButton'] svg,"
+        "[data-testid='collapsedControl'] svg,[data-testid='stSidebarCollapseButton'] svg{fill:#0B1220!important;color:#0B1220!important;}"
+        "</style>", unsafe_allow_html=True)
     if "admin_data" in st.session_state:
         admin_dashboard()
     else:
@@ -91,6 +116,74 @@ def _all_rows(table, select, order=None, page=1000):
 @st.cache_data(ttl=300, show_spinner="Loading data (cached for 5 minutes)...")
 def _cached_rows(table, select, order=()):
     return _all_rows(table, select, list(order))
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _am_sections_flat():
+    """Active Academic Master sections with their course and year, for the Overview filters."""
+    secs = (supabase.table("am_sections").select("section_code,course_id,academic_year_id,is_active")
+            .eq("is_active", True).execute().data or [])
+    years = supabase.table("am_academic_years").select("id,year_number").execute().data or []
+    courses = supabase.table("am_courses").select("id,course_name").execute().data or []
+    ymap = {y["id"]: str(y["year_number"]) for y in years}
+    cmap = {c["id"]: (c["course_name"] or "").strip().lower() for c in courses}
+    return [{"section": s["section_code"],
+             "course": cmap.get(s["course_id"], ""),
+             "year": ymap.get(s["academic_year_id"], "")} for s in secs]
+
+
+@st.cache_data(ttl=300, show_spinner="Loading attendance for this session...")
+def _session_attendance(subject_ids, start_iso, end_iso):
+    """Attendance for the given subjects between two dates (inclusive).
+    Pages past the 1000-row limit. Cancelled and excused classes are left out by summarize().
+    Returns:
+      {"subjects": {subject_id: {"total", "present", "pct", "students"}},
+       "students": {student_id: {"total", "present", "pct"}}}"""
+    if not subject_ids:
+        return {"subjects": {}, "students": {}}
+
+    logs_by_sub, logs_by_stu = {}, {}
+    offset = 0
+    while True:
+        rows = (supabase.table("attendance_logs")
+                .select("student_id, subject_id, is_present, timestamp, status, is_excused")
+                .in_("subject_id", list(subject_ids))
+                .gte("timestamp", f"{start_iso}T00:00:00")
+                .lte("timestamp", f"{end_iso}T23:59:59")
+                .order("timestamp").order("subject_id").order("student_id")
+                .range(offset, offset + 999).execute().data or [])
+        for r in rows:
+            logs_by_sub.setdefault(str(r["subject_id"]), []).append(r)
+            logs_by_stu.setdefault(str(r["student_id"]), []).append(r)
+        if len(rows) < 1000:
+            break
+        offset += 1000
+
+    subjects = {}
+    for sid, logs in logs_by_sub.items():
+        s = summarize(logs)
+        subjects[sid] = {
+            "total": s["total"], "present": s["present"], "pct": s["pct"],
+            "students": len({str(l["student_id"]) for l in logs}),
+        }
+
+    students = {}
+    for stu, logs in logs_by_stu.items():
+        s = summarize(logs)
+        students[stu] = {"total": s["total"], "present": s["present"], "pct": s["pct"]}
+
+    return {"subjects": subjects, "students": students}
+
+
+def _default_session_index():
+    """Index of the session that covers today; the last one if none does."""
+    today = date.today()
+    keys = list(SESSIONS.keys())
+    for i, k in enumerate(keys):
+        start, end = SESSIONS[k]
+        if start <= today <= end:
+            return i
+    return len(keys) - 1
 
 
 def _download_pair(df, title, subtitle, base, key):
@@ -155,12 +248,9 @@ def _approvals_tab():
 def _overview_tab():
     try:
         subjects = _cached_rows('subjects', 'subject_id, name, subject_code, section, course, year, teacher_id, teachers(name)', ('subject_id',))
-        pairs = _cached_rows('admin_pair_stats', 'subject_id, student_id, total, present', ('subject_id', 'student_id'))
-        sess = {str(r['subject_id']): r['sessions'] for r in _cached_rows('admin_session_counts', 'subject_id, sessions', ('subject_id',))}
         students = _cached_rows('students', 'student_id, name, roll_no, section, course, year, parent_email', ('student_id',))
     except Exception as e:
         st.error(f"Could not load data: {e}")
-        st.caption("If this mentions admin_pair_stats or admin_session_counts, run the view SQL in Supabase first.")
         return
 
     top = st.columns([5, 1])
@@ -169,81 +259,103 @@ def _overview_tab():
         st.cache_data.clear()
         st.rerun()
 
-    def _opts(rows, field):
-        return sorted({str(r[field]).strip() for r in rows if r.get(field) not in (None, '')})
+    am = allowed_values()
+    course_opts = sorted(am.get('course', set()))
+    year_opts = sorted(am.get('year', set()), key=lambda y: int(y) if str(y).isdigit() else 0)
+    flat = _am_sections_flat()
 
     with st.container(border=True):
-        f1, f2, f3 = st.columns(3)
-        course = f1.selectbox("Course", ["All courses"] + _opts(subjects, 'course'), key="adm_course")
-        year = f2.selectbox("Year", ["All years"] + _opts(subjects, 'year'), key="adm_year")
-        pool = [x for x in subjects
-                if (course == "All courses" or str(x.get('course')) == course)
-                and (year == "All years" or str(x.get('year')) == year)]
-        choice = f3.selectbox("Section", ["All sections"] + _opts(pool, 'section'), key="adm_section")
-    sel = [x for x in pool if choice == "All sections" or x.get('section') == choice]
-    scope = f"{course} | {year if year == 'All years' else 'Year ' + year} | {choice}"
+        f0, f1, f2, f3 = st.columns(4)
+        sess_code = f0.selectbox("Session", list(SESSIONS.keys()),
+                                 index=_default_session_index(), key="adm_session")
+        course = f1.selectbox("Course", ["All courses"] + course_opts, key="adm_course")
+        year = f2.selectbox("Year", ["All years"] + year_opts, key="adm_year")
 
-    ids = {str(x['subject_id']) for x in sel}
-    pairs_f = [p for p in pairs if str(p['subject_id']) in ids]
-    total_all = sum(p['total'] for p in pairs_f)
-    present_all = sum(p['present'] for p in pairs_f)
-    avg = round(present_all / total_all * 100, 1) if total_all else 0.0
-    sessions = sum(sess.get(i, 0) for i in ids)
+        # Sections that belong to the chosen course and year (names compared without case)
+        section_opts = sorted({
+            r["section"] for r in flat
+            if (course == "All courses" or r["course"] == course.strip().lower())
+            and (year == "All years" or r["year"] == year)
+        })
+        choice = f3.selectbox("Section", ["All sections"] + section_opts,
+                              key=f"adm_section_{course}_{year}")
+
+    sess_start, sess_end = SESSIONS[sess_code]
+    st.caption(f"Showing attendance for session {sess_code}: "
+               f"{sess_start:%d %b %Y} to {sess_end:%d %b %Y}. "
+               "Cancelled and excused classes are not counted.")
+
+    pool = [x for x in subjects
+            if (course == "All courses" or str(x.get('course') or '').strip().lower() == course.strip().lower())
+            and (year == "All years" or str(x.get('year')) == year)]
+    sel = [x for x in pool if choice == "All sections" or x.get('section') == choice]
+    scope = f"{sess_code} | {course} | {year if year == 'All years' else 'Year ' + year} | {choice}"
+
+    sub_ids = tuple(sorted({str(x['subject_id']) for x in sel}))
+    data = _session_attendance(sub_ids, sess_start.isoformat(), sess_end.isoformat())
+    per_sub, per_stu = data["subjects"], data["students"]
+
+    total_classes = sum(v["total"] for v in per_sub.values())
+    total_present = sum(v["present"] for v in per_sub.values())
+    avg_txt = f"{round(total_present / total_classes * 100, 1)}%" if total_classes else "No data"
 
     c1, c2, c3, c4, c5 = st.columns(5)
-    c1.metric("Students", len({p['student_id'] for p in pairs_f}))
+    c1.metric("Students", len(per_stu))
     c2.metric("Teachers", len(get_teachers_by_status('approved')))
     c3.metric("Subjects", len(sel))
-    c4.metric("Sessions", sessions)
-    c5.metric("Average attendance", f"{avg}%")
+    c4.metric("Classes held", total_classes)
+    c5.metric("Average attendance", avg_txt)
 
     st.subheader("Subject-wise attendance")
-    by_sub = {}
-    for p in pairs_f:
-        a = by_sub.setdefault(str(p['subject_id']), [0, 0, 0])
-        a[0] += 1
-        a[1] += p['total']
-        a[2] += p['present']
-    rows = []
-    for x in sel:
-        enr, tot, pres = by_sub.get(str(x['subject_id']), [0, 0, 0])
-        rows.append({
-            "Subject": x['name'], "Code": x['subject_code'], "Course": x.get('course') or "",
-            "Year": x.get('year') or "", "Section": x.get('section') or "",
-            "Teacher": (x.get('teachers') or {}).get('name', ""),
-            "Enrolled": enr, "Sessions": sess.get(str(x['subject_id']), 0),
-            "Attendance %": round(pres / tot * 100, 1) if tot else 0.0,
-        })
-    if rows:
+    if not sel:
+        st.info("No subjects for this selection.")
+    else:
+        rows = []
+        for x in sel:
+            v = per_sub.get(str(x['subject_id']), {"total": 0, "present": 0, "pct": None, "students": 0})
+            rows.append({
+                "Subject": x['name'],
+                "Code": x['subject_code'],
+                "Course": x.get('course') or "",
+                "Year": x.get('year') or "",
+                "Section": x.get('section') or "",
+                "Teacher": (x.get('teachers') or {}).get('name', ""),
+                "Students": v["students"],
+                "Classes held": v["total"],
+                "Attendance %": v["pct"] if v["pct"] is not None else "No data",
+            })
         df = pd.DataFrame(rows)
         st.dataframe(df, hide_index=True, width='stretch')
         _download_pair(df, "Subject-wise Attendance Report", scope, "subject_attendance", "adm_subj")
-    else:
-        st.info("No subjects for this selection.")
+        if not per_sub:
+            st.info("No attendance has been recorded for this session yet.")
 
     st.subheader("Defaulters (all subjects)")
     thr = st.slider("Attendance threshold (%)", 40, 95, REQUIRED_PCT, 5, key="adm_thr")
-    info = {x['student_id']: x for x in students}
-    agg = {}
-    for p in pairs_f:
-        a = agg.setdefault(p['student_id'], [0, 0])
-        a[0] += p['present']
-        a[1] += p['total']
-    drows, dmeta = [], []
-    for sid, (pr, t) in agg.items():
-        if t == 0:
+    info = {str(x['student_id']): x for x in students}
+    drows = []
+    for sid, v in per_stu.items():
+        if v["total"] == 0 or v["pct"] is None:
             continue
-        pct = round(pr / t * 100, 1)
-        if pct >= thr or sid not in info:
+        if v["pct"] >= thr:
             continue
-        x = info[sid]
-        dmeta.append({"student_id": sid, "name": x['name'], "roll_no": x.get('roll_no') or "", "pct": pct})
-        drows.append({"Name": x['name'], "Roll No": x.get('roll_no') or "", "Course": x.get('course') or "",
-                      "Year": x.get('year') or "", "Section": x.get('section') or "",
-                      "Present/Total": f"{pr}/{t}", "Attendance %": pct,
-                      "Classes needed": _classes_needed(pr, t, thr), "Parent email": x.get('parent_email') or ""})
+        x = info.get(sid)
+        if not x:
+            continue
+        drows.append({
+            "Name": x['name'],
+            "Roll No": x.get('roll_no') or "",
+            "Course": x.get('course') or "",
+            "Year": x.get('year') or "",
+            "Section": x.get('section') or "",
+            "Present/Total": f"{v['present']}/{v['total']}",
+            "Attendance %": v["pct"],
+            "Classes needed": _classes_needed(v["present"], v["total"], thr),
+            "Parent email": x.get('parent_email') or "",
+        })
+
     if not drows:
-        st.success(f"No students below {thr}%.")
+        st.success(f"No students below {thr}% in this session.")
     else:
         ddf = pd.DataFrame(drows).sort_values("Attendance %")
         st.warning(f"{len(ddf)} student(s) below {thr}%")
@@ -251,7 +363,8 @@ def _overview_tab():
         if len(ddf) > 500:
             st.caption("Showing the 500 lowest. The CSV and PDF downloads contain all of them.")
         _download_pair(ddf, "Defaulters Report", f"Below {thr}% - {scope}", "defaulters", "adm_def")
-        defaulter_email_panel(dmeta, thr)
+        st.info("To email parents, use the Defaulter emails page in the menu. "
+                "It sends from one place, so a parent is not emailed twice.")
 
 
 # ───────────────────────── shell ─────────────────────────
@@ -295,10 +408,14 @@ def admin_dashboard():
         _approvals_tab()
     elif choice == "accounts":
         admin_accounts_panel()
-    elif choice == "timetable":
-        admin_timetable_manager()
-    elif choice == "terms":
-        admin_term_manager()
+    elif choice == "timetable_editor":
+        show_timetable_editor()
+    elif choice == "academic_master":
+        show_academic_master_view()
+    elif choice == "absences":
+        show_faculty_absences()
+    elif choice == "substitutions":
+        show_substitution_dashboard()
     elif choice == "students":
         student_analytics_tab()
     elif choice == "sections":
@@ -309,6 +426,8 @@ def admin_dashboard():
         show_defaulter_email_panel(teacher_id=None, key="admin_def")
     elif choice == "feedback":
         _feedback_panel()
+    elif choice == "gender":
+        admin_gender_tab()
     elif choice == "audit":
         admin_audit_panel()
     elif choice == "exports":

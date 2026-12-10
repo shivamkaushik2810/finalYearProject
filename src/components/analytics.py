@@ -10,11 +10,12 @@ from src.database.db import get_marks_by_subject
 from src.pipelines.grading import grade_for, GRADE_ORDER
 from src.components.child_overview import _classes_needed, REQUIRED_PCT
 from src.services.report_export import df_pdf
+from src.components.gender_analytics_ui import subject_gender_tab
 
 
 def _enrolled(subject_id):
     res = supabase.table('subject_students')\
-        .select('student_id, students(student_id, name, roll_no, section, parent_email)')\
+        .select('student_id, students(student_id, name, roll_no, section, parent_email, gender)')\
         .eq('subject_id', subject_id).execute()
     return [r['students'] for r in (res.data or []) if r.get('students')]
 
@@ -241,6 +242,16 @@ def _announcements_tab(subjects, teacher_id):
 
 # ───────────────────────── entry point ─────────────────────────
 
+def announcements_page(subjects, teacher_id):
+    subjects = [s for s in (subjects or []) if s.get('teacher_id') == teacher_id]
+    st.header("📢 Announcements")
+    st.caption("Post a message to students of one of your subjects and their parents.")
+    if not subjects:
+        st.info("Create a subject first.")
+        return
+    _announcements_tab(subjects, teacher_id)
+
+
 def teacher_analytics_tab(subjects, teacher_id):
     subjects = [s for s in (subjects or []) if s.get('teacher_id') == teacher_id]
     st.header("📊 Analytics")
@@ -257,7 +268,7 @@ def teacher_analytics_tab(subjects, teacher_id):
     students = _enrolled(subject['subject_id'])
     logs = _logs(subject['subject_id'])
 
-    t_att, t_def, t_marks, t_ann = st.tabs(["Attendance", "Defaulters", "Marks", "Announcements"])
+    t_att, t_def, t_marks, t_gen = st.tabs(["Attendance", "Defaulters", "Marks", "Gender"])
 
     with t_att:
         _attendance_tab(subject, students, logs)
@@ -265,5 +276,5 @@ def teacher_analytics_tab(subjects, teacher_id):
         _defaulters_tab(subject, students, logs, key)
     with t_marks:
         _marks_tab(subject, key)
-    with t_ann:
-        _announcements_tab(subjects, teacher_id)
+    with t_gen:
+        subject_gender_tab(students, logs)

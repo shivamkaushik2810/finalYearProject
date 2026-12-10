@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 from PIL import Image
 from datetime import datetime
+from src.components.subject_change_ui import subject_change_buttons
 
 from src.components.self_learning_ui import show_self_learning_dashboard
 from src.components.marks_management import show_teacher_marks
@@ -60,8 +61,14 @@ TEACHER_NAV = {
     "marks": ":material/grade: Marks",
     "ai_insights": ":material/smart_toy: Insights",
     "analytics": ":material/monitoring: Analytics",
+    "my_timetable": ":material/calendar_month: My timetable",
+    "absences": ":material/event_busy: Leave & absences",
+    "announcements": ":material/campaign: Announcements",
     "more_tools": ":material/build: Tools",
 }
+
+# Login ID = faculty code: 2 to 10 letters or digits, stored in uppercase.
+FACULTY_CODE_RE = re.compile(r"^[A-Z0-9]{2,10}$")
 
 
 def teacher_screen():
@@ -97,9 +104,9 @@ def teacher_dashboard():
     with st.spinner("Loading your subjects.."):
         subjects = get_teacher_subjects(teacher_id)
 
-    # sidebar navigation. The state key is the same one other code already uses.
     if st.session_state.get("current_teacher_tab") not in TEACHER_NAV:
         st.session_state.current_teacher_tab = st.session_state.get("_last_teacher_tab") or "overview"
+
     with st.sidebar:
         st.markdown(teacher_brand_html(), unsafe_allow_html=True)
         picked = st.radio(
@@ -273,7 +280,7 @@ def _render_password_checklist(pw, username="", name=""):
 def teacher_tab_ai_insights(subjects, teacher_id):
     st.header("AI Insights")
 
-    with st.expander("📧 Send Weekly Parent Reports"):
+    with st.expander("Send weekly parent reports", icon=":material/mail:"):
         st.info("Weekly reports are sent automatically every Monday for the previous Mon–Sun week. "
                 "Students already reported for that week are skipped.")
         col1, col2 = st.columns(2)
@@ -293,7 +300,7 @@ def teacher_tab_ai_insights(subjects, teacher_id):
             st.metric("Next Auto Send", "Every Monday")
     st.divider()
 
-    with st.expander("🚨 Defaulter Students — Email Parents"):
+    with st.expander("Defaulter students: email parents", icon=":material/warning:"):
         from src.components.defaulter_emails import show_defaulter_email_panel
         show_defaulter_email_panel(teacher_id=teacher_id, key="teacher_def")
     st.divider()
@@ -366,6 +373,7 @@ def teacher_tab_enrolled_students():
     from src.components.class_filters_ui import teacher_tab_enrolled_students as _impl
     _impl()
 
+
 def teacher_tab_manage_subjects():
     teacher_id = st.session_state.teacher_data['teacher_id']
     col1, col2 = st.columns(2)
@@ -390,6 +398,7 @@ def teacher_tab_manage_subjects():
                 if st.button(f"Share Code: {sub['name']}", key=f"share_{sub['subject_id']}", icon=":material/share:"):
                     share_subject_dialog(sub['name'], sub['subject_code'])
                 st.space()
+                subject_change_buttons(sub, teacher_id)
 
             subject_card(
                 name=sub['name'],
@@ -407,6 +416,7 @@ def teacher_tab_manage_subjects():
 def teacher_tab_attendance_records():
     from src.components.class_filters_ui import teacher_tab_attendance_records as _impl
     _impl()
+
 
 def login_teacher(username, password):
     if not username or not password:
@@ -432,38 +442,49 @@ def login_teacher(username, password):
 
 
 def teacher_screen_login():
-    c1, c2 = st.columns(2, vertical_alignment='center', gap='xxlarge')
-    with c1:
+    top_left, top_right = st.columns([3, 1], vertical_alignment='center')
+    with top_left:
         header_dashboard()
-    with c2:
-        if st.button("Go back to Home", type='secondary', key='loginbackbtn', shortcut="control+backspace"):
+    with top_right:
+        if st.button("Back to home", type='tertiary', icon=':material/arrow_back:',
+                     key='teacher_login_back', width='stretch'):
             st.session_state['login_type'] = None
             st.rerun()
 
-    st.header('Login using password', text_alignment='center')
-    st.space()
-    st.space()
+    _, mid, _ = st.columns([1, 2, 1])
+    with mid:
+        with st.container(border=True):
+            st.markdown("### Teacher sign in")
+            st.caption("Use the username and password your administrator approved.")
 
-    teacher_username = st.text_input("Enter username", placeholder='ananyaroy')
-    teacher_pass = st.text_input("Enter password", type='password', placeholder="Enter password")
+            with st.form("teacher_login_form", clear_on_submit=False):
+                username = st.text_input("Username", placeholder="e.g. ananyaroy")
+                password = st.text_input("Password", type="password",
+                                         placeholder="Enter your password")
+                submitted = st.form_submit_button("Log in", type="primary",
+                                                  icon=":material/passkey:",
+                                                  width='stretch')
 
-    st.divider()
+            if submitted:
+                if not username or not password:
+                    st.error("Enter both your username and password.")
+                else:
+                    with st.spinner("Checking your details..."):
+                        ok = login_teacher(username, password)
+                    if ok:
+                        st.toast("Welcome back!", icon="👋")
+                        time.sleep(1)
+                        st.rerun()
+                    else:
+                        st.error(st.session_state.pop('teacher_login_error', None)
+                                 or "Username or password is incorrect.")
 
-    btnc1, btnc2 = st.columns(2)
-
-    with btnc1:
-        if st.button('Login', icon=':material/passkey:', shortcut='control+enter', width='stretch'):
-            if login_teacher(teacher_username, teacher_pass):
-                st.toast("welcome back!", icon="👋")
-                time.sleep(1)
+            st.divider()
+            st.markdown("**New teacher?** Create an account. An administrator must approve it before you can log in.")
+            if st.button("Create a teacher account", type='secondary',
+                         icon=':material/person_add:', key='teacher_go_register', width='stretch'):
+                st.session_state.teacher_login_type = 'register'
                 st.rerun()
-            else:
-                st.error(st.session_state.pop('teacher_login_error', None) or "Invalid username and password combo")
-
-    with btnc2:
-        if st.button('Register Instead', type="primary", icon=':material/passkey:', width='stretch'):
-            st.session_state.teacher_login_type = 'register'
-            st.rerun()
 
     footer_dashboard()
 
@@ -488,9 +509,28 @@ def validate_password(password):
     return True, ""
 
 
-def register_teacher(teacher_username, teacher_name, teacher_pass, teacher_pass_confirm, teacher_email=None):
-    if not teacher_username or not teacher_name or not teacher_pass:
-        return False, "All Fields are required!"
+def _clean_code(value):
+    return (value or "").strip().upper()
+
+
+def register_teacher(teacher_username, teacher_name, teacher_pass, teacher_pass_confirm,
+                     teacher_email=None, faculty_code=None):
+    teacher_username = (teacher_username or "").strip()
+    teacher_name = (teacher_name or "").strip()
+    faculty_code = _clean_code(faculty_code)
+
+    missing = [label for label, value in [
+        ("username", teacher_username),
+        ("name", teacher_name),
+        ("login ID", faculty_code),
+        ("password", teacher_pass),
+    ] if not value]
+    if missing:
+        return False, "Please fill in: " + ", ".join(missing) + "."
+
+    if not FACULTY_CODE_RE.match(faculty_code):
+        return False, "Login ID must be 2 to 10 letters or numbers, with no spaces (for example AA or ZZ1)."
+
     if check_teacher_exists(teacher_username):
         return False, "Username already taken"
     if teacher_pass != teacher_pass_confirm:
@@ -503,11 +543,44 @@ def register_teacher(teacher_username, teacher_name, teacher_pass, teacher_pass_
     personal = [teacher_username.lower()] + [p.lower() for p in teacher_name.split() if len(p) >= 3]
     if any(p and p in lowered for p in personal):
         return False, "Password must not contain your username or name."
+
+    # The login ID must be free before the account is created.
     try:
-        create_teacher(teacher_username, teacher_pass, teacher_name, email=teacher_email if teacher_email else None)
-        return True, "Registered! An administrator must approve your account before you can log in."
+        taken = (supabase.table("teacher_codes").select("code")
+                 .eq("code", faculty_code).limit(1).execute().data or [])
+    except Exception:
+        _log.exception("Could not check teacher login ID")
+        return False, "Could not check the login ID. Please try again."
+    if taken:
+        return False, f"Login ID {faculty_code} is already used. Choose another."
+
+    try:
+        created = create_teacher(teacher_username, teacher_pass, teacher_name,
+                                 email=teacher_email if teacher_email else None)
     except Exception as e:
         return False, str(e)
+
+    teacher_id = created[0].get("teacher_id") if created else None
+    if teacher_id is None:
+        return False, "Could not create the account. Please try again."
+
+    # Link the login ID to the new account. If that fails (for example another
+    # registration took the same code a moment earlier), remove the account so the
+    # teacher can start again with a different code.
+    try:
+        supabase.table("teacher_codes").insert({
+            "code": faculty_code,
+            "teacher_id": teacher_id,
+        }).execute()
+    except Exception:
+        _log.exception("Could not link teacher login ID")
+        try:
+            supabase.table("teachers").delete().eq("teacher_id", teacher_id).execute()
+        except Exception:
+            _log.exception("Could not remove partly created teacher account")
+        return False, f"Login ID {faculty_code} could not be saved. Choose another and try again."
+
+    return True, "Registered! An administrator must approve your account before you can log in."
 
 
 def teacher_screen_register():
@@ -526,7 +599,15 @@ def teacher_screen_register():
 
     teacher_username = st.text_input("Enter username", placeholder='ananyaroy')
     teacher_name = st.text_input("Enter name", placeholder='Ananya Roy')
-    teacher_email = st.text_input("Enter your email", placeholder='teacher@gmail.com', help="Attendance summary will be sent to this email after every class")
+    teacher_email = st.text_input("Enter your email", placeholder='teacher@gmail.com',
+                                  help="Attendance summary will be sent to this email after every class")
+    teacher_faculty_code = st.text_input(
+        "Login ID (faculty code) *",
+        placeholder="e.g. AA",
+        max_chars=10,
+        help="Required. The short code your timetable uses for you, 2 to 10 letters or numbers. "
+             "It must not be used by another teacher.",
+    )
     teacher_pass = st.text_input("Enter password", type='password', placeholder="Enter password")
     _render_password_checklist(teacher_pass, teacher_username, teacher_name)
     teacher_pass_confirm = st.text_input("Confirm your password", type='password', placeholder="Enter password")
@@ -537,7 +618,10 @@ def teacher_screen_register():
 
     with btnc1:
         if st.button('Register now', icon=':material/passkey:', shortcut='control+enter', width='stretch'):
-            success, message = register_teacher(teacher_username, teacher_name, teacher_pass, teacher_pass_confirm, teacher_email)
+            success, message = register_teacher(
+                teacher_username, teacher_name, teacher_pass, teacher_pass_confirm,
+                teacher_email, teacher_faculty_code,
+            )
             if success:
                 st.success(message)
                 time.sleep(2)

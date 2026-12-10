@@ -6,6 +6,7 @@ import streamlit as st
 from src.database.config import supabase
 from src.database.db import create_attendance_idempotent
 from src.services.email_queue import enqueue_attendance_emails
+from src.services.portal_notify import notify_portal
 
 log = logging.getLogger("snapclass.attendance")
 
@@ -53,6 +54,8 @@ def _confirm_and_save(logs):
         st.toast("✅ Attendance saved!")
         new_ids = {r['student_id'] for r in inserted}
         _learn_from_confirmed([l for l in logs if l['student_id'] in new_ids])
+        if not notify_portal(inserted):
+            st.warning('Attendance saved, but portal notifications could not be created.')
         _queue_emails(logs, inserted)
 
     st.session_state.attendance_images = []

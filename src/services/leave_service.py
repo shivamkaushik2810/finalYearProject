@@ -102,7 +102,7 @@ def review_leave(request_id, teacher_id, approve, note=""):
         return False, "Request was already reviewed."
  
     if approve:
-        supabase.table('attendance_logs').update({'is_excused': True}) \
+        supabase.table('attendance_logs').update({'is_excused': True, 'status': 'excused'}) \
             .eq('student_id', req['student_id']).eq('subject_id', req['subject_id']) \
             .eq('is_present', False) \
             .gte('timestamp', f"{req['start_date']}T00:00:00") \
@@ -120,3 +120,22 @@ def get_document_url(request_id, teacher_id):
         return None
     res = supabase.storage.from_(BUCKET).create_signed_url(req.data[0]['document_path'], 300)
     return res.get('signedURL') or res.get('signedUrl')
+
+
+def on_approved_leave(student_id, subject_id, day):
+    """True only when an APPROVED leave covers this student, subject and day.
+    Pending requests do not count: the teacher has not decided yet."""
+    res = supabase.table('leave_requests').select('id') \
+        .eq('student_id', str(student_id)).eq('subject_id', str(subject_id)) \
+        .eq('status', 'approved') \
+        .lte('start_date', str(day)).gte('end_date', str(day)) \
+        .limit(1).execute()
+    return bool(res.data)
+
+
+def approved_leave_students(subject_id, day):
+    """Set of student_id (as str) with APPROVED leave covering this subject and day."""
+    res = supabase.table('leave_requests').select('student_id') \
+        .eq('subject_id', str(subject_id)).eq('status', 'approved') \
+        .lte('start_date', str(day)).gte('end_date', str(day)).execute()
+    return {str(r['student_id']) for r in (res.data or [])}

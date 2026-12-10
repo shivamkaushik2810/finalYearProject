@@ -11,9 +11,9 @@ def _teacher(teacher_id):
 
 
 def _code_to_teacher(code):
-    rows = (supabase.table("teacher_codes").select("teacher_id")
-            .eq("code", code).limit(1).execute().data or [])
-    return str(rows[0]["teacher_id"]) if rows else None
+    from src.services.faculty_codes import teacher_for_code
+    tid = teacher_for_code(code)
+    return str(tid) if tid else None
 
 
 def _sub(sub_id):

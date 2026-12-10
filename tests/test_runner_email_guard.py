@@ -50,3 +50,11 @@ def test_test_mode_still_sends_to_test_address(monkeypatch):
 def test_create_student_rejects_same_mailbox():
     with pytest.raises(ValueError):
         db.create_student("X", email="a.b@gmail.com", parent_email="ab@gmail.com")
+
+
+# ---- added: email tests opt in explicitly (EMAILS_ENABLED defaults to off) ----
+import pytest as _pytest
+
+@_pytest.fixture(autouse=True)
+def _emails_enabled_for_tests(monkeypatch):
+    monkeypatch.setenv("EMAILS_ENABLED", "1")

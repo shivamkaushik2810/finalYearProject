@@ -108,6 +108,17 @@ def _get_active(subject_id):
 
 
 def _start_session(subject_id, teacher_id, minutes):
+    open_rows = (supabase.table('attendance_sessions').select('id,expires_at')
+                 .eq('subject_id', str(subject_id)).eq('is_active', True)
+                 .execute().data or [])
+    for r in open_rows:
+        try:
+            still_open = _parse(r['expires_at']) > _now()
+        except Exception:
+            still_open = False
+        if still_open:
+            raise RuntimeError('This subject already has an open attendance session in another window. '
+                               'Use that one, or stop it first.')
     try:                                    # timetable rule; no slots set = always allowed
         from src.services.schedule_service import check_session_allowed
         allowed, why = check_session_allowed(subject_id)
@@ -166,7 +177,12 @@ def _insert_logs(rows):
 
 def _confirm_session(session, subject_id, teacher_id, present_ids, methods_by_student):
     """Writes the teacher-confirmed attendance for ALL enrolled students, closes the
-    session and returns the logs (used for the emails)."""
+    session and returns the logs (used for the emails).
+    - Students on approved leave are saved as Excused (not present, not absent).
+    - Any change to what the scans produced is written to attendance_audit_log."""
+    from src.services.leave_service import approved_leave_students
+    from src.utils.time_utils import IST
+
     if session.get('teacher_id') not in (None, teacher_id):
         raise PermissionError("This session belongs to another teacher.")
 
@@ -180,17 +196,33 @@ def _confirm_session(session, subject_id, teacher_id, present_ids, methods_by_st
     enrolled = supabase.table('subject_students').select('student_id')\
         .eq('subject_id', subject_id).execute().data or []
     order = [k for k, _ in METHODS]
+    on_leave = approved_leave_students(subject_id, datetime.now(IST).date())
 
-    rows = []
+    rows, audit = [], []
     for e in enrolled:
         stu = e['student_id']
-        present = stu in present_ids
-        used = sorted(methods_by_student.get(stu, set()), key=lambda m: order.index(m) if m in order else 99)
-        method = ("+".join(used) if used else "manual") if present else None
+        used = methods_by_student.get(stu, set())
+        scanned_present = bool(used)
+        excused = str(stu) in on_leave
+        present = (stu in present_ids) and not excused
+        ordered = sorted(used, key=lambda m: order.index(m) if m in order else 99)
+        method = ("+".join(ordered) if ordered else "manual") if present else None
         rows.append({'student_id': stu, 'subject_id': subject_id, 'timestamp': ts,
-                     'is_present': present, 'session_id': sid, 'method': method})
+                     'is_present': present, 'is_excused': excused,
+                     'session_id': sid, 'method': method})
+        if present != scanned_present or excused:
+            audit.append({
+                'log_id': f"{subject_id}|{ts}|{stu}",
+                'student_id': str(stu), 'subject_id': str(subject_id),
+                'changed_by': str(teacher_id),
+                'old_value': scanned_present, 'new_value': present,
+                'reason': ("approved leave: saved as excused" if excused
+                           else "changed in review list before confirm"),
+            })
 
     _insert_logs(rows)
+    for i in range(0, len(audit), 500):
+        supabase.table('attendance_audit_log').insert(audit[i:i + 500]).execute()
     _close(session)
     st.session_state['attendance_images'] = []
     return [{'student_id': r['student_id'], 'subject_id': subject_id,
@@ -218,6 +250,10 @@ def mark_attendance(student_id, code):
         .eq('student_id', student_id).eq('subject_id', subject_id).execute()
     if not enrolled.data:
         return False, "You are not enrolled in this subject."
+    from src.utils.time_utils import IST
+    from src.services.leave_service import on_approved_leave
+    if on_approved_leave(student_id, subject_id, datetime.now(IST).date()):
+        return False, "You have approved leave for this class today, so attendance is not marked."
 
     try:                                    # location / classroom-network rule; off unless the teacher enabled it
         from src.components.session_guards import guard_scan
@@ -308,13 +344,19 @@ def _review_panel(session, subject_id, teacher_id, between=None):
         return
 
     students.sort(key=lambda s: ((s.get('roll_no') or ''), s['name']))
+    from src.utils.time_utils import IST
+    from src.services.leave_service import approved_leave_students
+    on_leave = {str(x) for x in approved_leave_students(subject_id, datetime.now(IST).date())}
+    if on_leave:
+        st.caption(f"{len(on_leave)} student(s) on approved leave today are saved as Excused. "
+                   "Leave takes priority over a manual tick.")
     rows = []
     for s in students:
         used = methods_by_student.get(s['student_id'], set())
         row = {"student_id": s['student_id'], "Roll No": s.get('roll_no') or "N/A", "Name": s['name']}
         for key, label in METHODS:
             row[label] = "✅" if key in used else "—"
-        row["Present"] = bool(used)
+        row["Present"] = bool(used) and str(s['student_id']) not in on_leave
         rows.append(row)
     df = pd.DataFrame(rows)
 
@@ -330,6 +372,11 @@ def _review_panel(session, subject_id, teacher_id, between=None):
                            "Present": st.column_config.CheckboxColumn("Present")})
 
         present_ids = {s_ for s_, p in zip(edited["student_id"], edited["Present"]) if bool(p)}
+        blocked_ids = {x for x in present_ids if str(x) in on_leave}
+        if blocked_ids:
+            st.warning(f"{len(blocked_ids)} student(s) on approved leave were not marked present. "
+                       "Leave takes priority.")
+        present_ids = present_ids - blocked_ids
         manual = [s_ for s_ in present_ids if not methods_by_student.get(s_)]
 
         m1, m2, m3 = st.columns(3)
@@ -347,6 +394,9 @@ def _review_panel(session, subject_id, teacher_id, between=None):
             try:
                 with st.spinner("Saving attendance..."):
                     logs = _confirm_session(session, subject_id, teacher_id, present_ids, methods_by_student)
+                from src.services.portal_notify import notify_portal
+                if not notify_portal(logs):
+                    st.toast('Attendance saved, but portal notifications could not be created.', icon='⚠️')
                 from src.components.dialog_attendance_results import _queue_emails
                 _queue_emails(logs, logs)  # rows were just inserted by _confirm_session
                 st.toast("✅ Attendance saved!")

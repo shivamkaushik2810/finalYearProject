@@ -75,9 +75,6 @@ def _candidates(slot, pool, work, weights, on_date):
         periods = {p for e in work if e.weekday == slot["weekday"] and e.faculty_code == code
                    and e.kind in TEACHING for p in e.periods()}
         periods.add(slot["period"])
-        if not run_ok(periods):
-            refusals[code] = ["would teach more than 3 periods in a row"]
-            continue
         total, factors = score_candidate(prof, slot, weights, work)
         eligible.append((total, code, factors))
     return eligible, refusals

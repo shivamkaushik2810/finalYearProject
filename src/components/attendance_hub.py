@@ -8,6 +8,18 @@ from src.database.config import supabase
 from src.components import qr_session as qs
 from src.components.attendance_scans import record_many, session_id_of
 from src.components.nfc_attendance import nfc_panel
+from src.ui.widgets import confirm_dialog
+
+
+def _stop_clicked(session):
+    """Stops the session once. Only an open session is changed."""
+    sid = session_id_of(session)
+    if st.session_state.get(f'_stop_clicked_{sid}'):
+        return
+    st.session_state[f'_stop_clicked_{sid}'] = True
+    qs._stop_now(session)
+
+
 
 
 def _enrolled(subject_id):
@@ -141,8 +153,9 @@ def _live_stage(session, subject_id):
         _voice_tab(session, subject_id)
     if st.button("Stop now & review attendance", type="secondary", icon=":material/stop_circle:",
                  key=f"hub_stop_{session_id_of(session)}"):
-        qs._stop_now(session)
-        st.rerun()
+        confirm_dialog("Stop this session now? Students cannot scan after this.",
+                       "Yes, stop now", lambda: _stop_clicked(session),
+                       key=f"stop_{session_id_of(session)}")
 
 
 def _add_more(session, subject_id):

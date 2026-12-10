@@ -3,6 +3,9 @@
 Validation runs in Python and returns full messages. The write goes through the
 apply_timetable_change SQL function, which locks the version, detects stale edits,
 re-checks hard clashes, and writes the change log in one transaction.
+Entries and sections now use the Academic master section (am_sections) through
+timetable_entries.am_section_id. The old sections table is no longer read here.
+Blank text fields are stored as null, never as empty text.
 Known limit: the consecutive-teaching rule is checked here, not in SQL, so two
 simultaneous edits could in theory both pass it. Hard clashes are always enforced in SQL.
 """
@@ -13,13 +16,26 @@ from src.services.timetable_validator import Entry, validate
 
 EDITABLE = {"weekday", "period_no", "block_len", "kind", "subject_code",
             "subject_name", "faculty_code", "room"}
+TEXT_FIELDS = ("subject_code", "subject_name", "faculty_code", "room")
 PAGE = 1000
-COLUMNS = ("id,section_id,weekday,period_no,block_len,kind,subject_code,"
-           "subject_name,faculty_code,room,sections(code)")
+# am_section_id points to am_sections; the embedded section_code is the timetable's section code.
+COLUMNS = ("id,am_section_id,weekday,period_no,block_len,kind,subject_code,"
+           "subject_name,faculty_code,room,am_sections(section_code)")
 
 
 class NotAdmin(PermissionError):
     pass
+
+
+def clean_changes(changes):
+    """Blank text becomes None, so the database and the clash checks never see ''."""
+    out = dict(changes)
+    for f in TEXT_FIELDS:
+        if f in out:
+            v = out[f]
+            v = None if v is None else str(v).strip()
+            out[f] = v or None
+    return out
 
 
 def require_admin(admin_id):
@@ -39,8 +55,9 @@ def get_version(label):
 
 
 def _to_entry(r):
-    sec = r.get("sections") or {}
-    return Entry(id=r["id"], section_id=r["section_id"], section_code=sec.get("code", ""),
+    sec = r.get("am_sections") or {}
+    return Entry(id=r["id"], section_id=r["am_section_id"],
+                 section_code=sec.get("section_code", ""),
                  weekday=r["weekday"], period_no=r["period_no"], block_len=r["block_len"],
                  kind=r["kind"], subject_code=r.get("subject_code"),
                  subject_name=r.get("subject_name"), faculty_code=r.get("faculty_code"),
@@ -62,6 +79,7 @@ def load_entries(version_id):
 def check_change(admin_id, version_id, entry_id, changes):
     """Validate a proposed change without writing. Returns (entry_as_loaded, errors)."""
     require_admin(admin_id)
+    changes = clean_changes(changes)
     unknown = set(changes) - EDITABLE
     if unknown:
         raise ValueError(f"not editable: {', '.join(sorted(unknown))}")
@@ -76,6 +94,8 @@ def check_change(admin_id, version_id, entry_id, changes):
 
 def apply_change(admin_id, version_id, entry_id, changes, actor, expected):
     """expected: the field values the admin saw. If the entry changed since, the save is refused."""
+    changes = clean_changes(changes)
+    expected = clean_changes(expected) if expected else expected
     current, errors = check_change(admin_id, version_id, entry_id, changes)
     if errors:
         return {"ok": False, "errors": errors}
@@ -94,8 +114,13 @@ def apply_change(admin_id, version_id, entry_id, changes, actor, expected):
 
 
 def list_sections():
-    return (supabase.table("sections").select("id,code").eq("is_active", True)
-            .order("code").execute().data or [])
+    """Active Academic master sections. 'code' is kept as the key name so the editor
+    keeps working without changes."""
+    return (supabase.table("am_sections")
+            .select("id,code:section_code,semester_number")
+            .eq("is_active", True)
+            .order("section_code")
+            .execute().data or [])
 
 
 def list_changes(version_id, limit=20):

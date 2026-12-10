@@ -39,7 +39,7 @@ def _load_weights():
 
 
 def _code_maps():
-    by_code = {str(r["code"]): str(r["teacher_id"]) for r in _rows("teacher_codes", "code,teacher_id")}
+    by_code = {str(r["code"]): str(r["teacher_id"]) for r in _faculty_pairs()}
     by_tid = {tid: code for code, tid in by_code.items()}
     return by_code, by_tid
 
@@ -232,3 +232,10 @@ def save_weights(admin_id, weights):
     except Exception as exc:
         raise SubstitutionError("The database refused the weights. Nothing was saved.") from exc
     return True
+
+
+def _faculty_pairs():
+    """(code, teacher_id) for every active faculty row linked to a login. Source: faculty table."""
+    from src.services.faculty_codes import active_faculty
+    return [{"code": f["code"], "teacher_id": f["teacher_id"]}
+            for f in active_faculty() if f["teacher_id"]]
