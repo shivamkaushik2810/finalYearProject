@@ -28,6 +28,7 @@ def find_active_primary(section_id, subject_id):
 
 
 def insert_assignment(row):
+    row = {"status": "active", **row}
     return supabase.table(TABLE).insert(row).execute().data or []
 
 

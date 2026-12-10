@@ -66,16 +66,31 @@ def list_assignments(section_id=None, teacher_id=None, status=None):
 def assign(data):
     actor = require_admin().get("id")
     clean = _clean(data)
+    section = sections.get_section(clean["section_id"])
+    if section is None:
+        raise ValidationError("Section not found.")
+    # The section already belongs to a session, so read it from the section.
+    if not clean.get("academic_session_id"):
+        clean["academic_session_id"] = str(section["academic_session_id"])
     _check_rules(clean)
-    if clean["assignment_type"] == "primary" and repo.find_active_primary(
-            clean["section_id"], clean["subject_id"]):
-        raise ValidationError("This section already has an active primary teacher for this subject. "
-                              "End that assignment first.")
-    row = {**clean, "status": "active", "assigned_by": str(actor)}
-    row.pop("academic_session_id", None)
-    inserted = repo.insert_assignment(row)
+    clean["status"] = "active"
+    clean["assigned_by"] = str(actor)
+    try:
+        inserted = repo.insert_assignment(clean)
+    except Exception as exc:
+        msg = str(getattr(exc, "message", None) or exc)
+        print(f"assignment insert failed: {type(exc).__name__}: {msg[:200]}")
+        for phrase, friendly in (
+            ("not approved", "This teacher is not approved for this subject yet."),
+            ("not mapped", "This subject is not mapped to this section yet."),
+            ("inactive", "This teacher's faculty record is inactive."),
+            ("am_fa_one_active_primary", "This section already has an active primary teacher for this subject. Choose a different section, or end the current assignment in this section first."),
+        ):
+            if phrase in msg:
+                raise ValidationError(friendly)
+        raise ValidationError("Could not save this assignment. Check the details and try again.")
     stored = inserted[0] if inserted else None
-    am_audit.write_audit(actor, "create", (stored or {}).get("id"), None, row)
+    am_audit.write_audit(actor, "assign", stored.get("id") if stored else None, None, clean)
     return stored
 
 
