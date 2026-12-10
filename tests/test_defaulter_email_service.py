@@ -36,3 +36,11 @@ def test_html_is_escaped(monkeypatch):
 def test_missing_optional_fields(monkeypatch):
     body = _body(monkeypatch, {"name": "X"}, None, "CS")
     assert "Parent" in body and "N/A" in body
+
+
+# ---- added: email tests opt in explicitly (EMAILS_ENABLED defaults to off) ----
+import pytest as _pytest
+
+@_pytest.fixture(autouse=True)
+def _emails_enabled_for_tests(monkeypatch):
+    monkeypatch.setenv("EMAILS_ENABLED", "1")

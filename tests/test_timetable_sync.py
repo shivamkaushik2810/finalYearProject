@@ -7,9 +7,9 @@ from src.services import timetable_sync as sync
 @pytest.fixture(autouse=True)
 def _setup(fake_db, monkeypatch):
     fake_db.tables["timetable_entries"] = [
-        {"version_id": 20, "section_id": 1, "subject_code": "BCS601", "faculty_code": "RM"},
-        {"version_id": 20, "section_id": 1, "subject_code": "BCS602", "faculty_code": "XX"},
-        {"version_id": 99, "section_id": 1, "subject_code": "OTHER", "faculty_code": "RM"},
+        {"version_id": 20, "am_section_id": "s-uuid", "subject_code": "BCS601", "faculty_code": "RM"},
+        {"version_id": 20, "am_section_id": "s-uuid", "subject_code": "BCS602", "faculty_code": "XX"},
+        {"version_id": 99, "am_section_id": "s-uuid", "subject_code": "OTHER", "faculty_code": "RM"},
     ]
     fake_db.tables["sections"] = [{"id": 1, "code": "3D"}]
     fake_db.tables["am_sections"] = [{"id": "s-uuid", "section_code": "3D"}]

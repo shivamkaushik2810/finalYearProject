@@ -32,7 +32,14 @@ def _setup(fake_db, monkeypatch):
                                            if r["teacher_id"] == t and r["subject_id"] == s), None))
 
     def _insert(row):
-        new = {**row, "id": f"a{len(fake_db.tables['am_faculty_assignments']) + 1}"}
+        if row.get("status", "active") == "active" and row.get("assignment_type") == "primary":
+            clash = [r for r in fake_db.tables["am_faculty_assignments"]
+                     if r.get("status") == "active" and r.get("assignment_type") == "primary"
+                     and r.get("section_id") == row.get("section_id")
+                     and r.get("subject_id") == row.get("subject_id")]
+            if clash:
+                raise Exception("duplicate key value violates unique constraint am_fa_one_active_primary")
+        new = {"status": "active", **row, "id": f"a{len(fake_db.tables['am_faculty_assignments']) + 1}"}
         fake_db.tables["am_faculty_assignments"].append(new)
         return [new]
 

@@ -23,7 +23,7 @@ def _setup(fake_db):
     fake_db.tables["faculty_unavailability"] = []
     fake_db.tables["faculty_absences"] = []
     fake_db.tables["timetable_entries"] = [
-        {"id": 1, "version_id": 9, "section_id": 1, "weekday": 1, "period_no": 1, "block_len": 1,
+        {"id": 1, "version_id": 9, "am_section_id": 1, "weekday": 1, "period_no": 1, "block_len": 1,
          "kind": "theory", "subject_code": "BCS 601", "subject_name": "SE",
          "faculty_code": "RM", "room": "B 202"}]
     fake_db.rpcs["faculty_qualification_set"] = lambda p: None

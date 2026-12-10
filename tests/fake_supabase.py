@@ -18,6 +18,16 @@ class _Rpc:
         return _Res(self.db.rpcs[self.name](self.params))
 
 
+class _Not:
+    def __init__(self, query):
+        self.query = query
+
+    def is_(self, col, value):
+        if value == "null":
+            self.query.filters.append(lambda r: r.get(col) is not None)
+        return self.query
+
+
 class _Query:
     def __init__(self, db, name):
         self.db, self.name = db, name
@@ -40,6 +50,10 @@ class _Query:
     def delete(self):
         self.op = "delete"
         return self
+
+    @property
+    def not_(self):
+        return _Not(self)
 
     def eq(self, k, v):
         self.filters.append(lambda r: r.get(k) == v)

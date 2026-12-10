@@ -10,6 +10,11 @@ def E(section, faculty, period=1):
                  faculty_code=faculty, room=None)
 
 
+def _register_publish_rpc(fake_db):
+    # The SQL function (sql/09_publish_full_timetable.sql) is tested separately in Supabase.
+    fake_db.rpcs["publish_full_timetable"] = lambda p: {"issues": []}
+
+
 def test_section_code_is_built_from_year_and_section():
     assert pt.section_code_for_student("3", "D") == "3D"
     assert pt.section_code_for_student("3rd year", " d ") == "3D"
@@ -33,27 +38,40 @@ def test_teacher_sees_only_their_own_periods():
 
 
 def test_publish_refuses_a_non_admin(fake_db):
+    _register_publish_rpc(fake_db)
     fake_db.tables["admins"] = [{"id": 1}]
     with pytest.raises(PermissionError):
         pt.publish_version(99, 5)
     assert fake_db.rpc_calls == []
 
 
-def test_publish_passes_the_version_and_actor(fake_db):
+def test_publish_runs_a_dry_run_then_publishes(fake_db):
+    _register_publish_rpc(fake_db)
     fake_db.tables["admins"] = [{"id": 1}]
-    fake_db.rpcs["timetable_publish"] = lambda p: None
     assert pt.publish_version(1, 5) is True
+    flags = [params["p_dry_run"] for _, params in fake_db.rpc_calls]
+    assert flags == [True, False]
     name, params = fake_db.rpc_calls[-1]
-    assert name == "timetable_publish"
-    assert params["p_version_id"] == 5 and params["p_actor"] == "1"
+    assert name == "publish_full_timetable"
+    assert params["p_version_id"] == 5 and params["p_admin_id"] == 1
+
+
+def test_publish_stops_when_the_dry_run_reports_issues(fake_db):
+    fake_db.tables["admins"] = [{"id": 1}]
+    fake_db.rpcs["publish_full_timetable"] = lambda p: {"issues": [{"rule": "teacher clash"}]}
+    with pytest.raises(pt.PublishError) as info:
+        pt.publish_version(1, 5)
+    assert "teacher clash" in str(info.value)
+    assert [params["p_dry_run"] for _, params in fake_db.rpc_calls] == [True]
 
 
 def test_publish_explains_a_refusal_plainly(fake_db):
     fake_db.tables["admins"] = [{"id": 1}]
 
     def boom(params):
-        raise Exception("only a draft can be published (this is published)")
-    fake_db.rpcs["timetable_publish"] = boom
+        raise Exception("Only a draft can be published")
+
+    fake_db.rpcs["publish_full_timetable"] = boom
     with pytest.raises(pt.PublishError) as info:
         pt.publish_version(1, 5)
     assert "Only a draft" in str(info.value)

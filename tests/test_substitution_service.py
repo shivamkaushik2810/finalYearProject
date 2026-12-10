@@ -19,6 +19,7 @@ def _setup(fake_db):
     fake_db.tables["teacher_codes"] = [
         {"code": "AB", "teacher_id": T_AB}, {"code": "RM", "teacher_id": T_RM},
         {"code": "PS", "teacher_id": T_PS}]
+    fake_db.tables["faculty"] = [{"faculty_code": c["code"], "name": c["code"], "teacher_id": c["teacher_id"], "admin_id": None, "is_active": True} for c in fake_db.tables["teacher_codes"]]
     fake_db.tables["teachers"] = [
         {"teacher_id": T_AB, "status": "approved"}, {"teacher_id": T_RM, "status": "approved"},
         {"teacher_id": T_PS, "status": "approved"}]
@@ -34,18 +35,23 @@ def _setup(fake_db):
     fake_db.tables["substitution_weights"] = [
         {"criterion": k, "weight": v} for k, v in DEFAULT_WEIGHTS.items()]
     fake_db.tables["timetable_entries"] = [
-        {"id": 1, "version_id": 9, "section_id": 1, "weekday": 2, "period_no": 1, "block_len": 1,
+        {"id": 1, "version_id": 9, "am_section_id": "s-3d", "weekday": 2, "period_no": 1, "block_len": 1,
          "kind": "theory", "subject_code": "BCS 601", "subject_name": "SE", "faculty_code": "AB",
-         "room": "B 202", "sections": {"code": "3D"}},
-        {"id": 2, "version_id": 9, "section_id": 2, "weekday": 2, "period_no": 5, "block_len": 1,
+         "room": "B 202", "am_sections": {"section_code": "3D"}},
+        {"id": 2, "version_id": 9, "am_section_id": "s-3e", "weekday": 2, "period_no": 5, "block_len": 1,
          "kind": "theory", "subject_code": "BCS 603", "subject_name": "CN", "faculty_code": "RM",
-         "room": "B 202", "sections": {"code": "3E"}},
-        {"id": 3, "version_id": 9, "section_id": 1, "weekday": 5, "period_no": 2, "block_len": 1,
+         "room": "B 202", "am_sections": {"section_code": "3E"}},
+        {"id": 3, "version_id": 9, "am_section_id": "s-3d", "weekday": 5, "period_no": 2, "block_len": 1,
          "kind": "theory", "subject_code": "BCS 603", "subject_name": "CN", "faculty_code": "RM",
-         "room": "B 202", "sections": {"code": "3D"}},
-        {"id": 4, "version_id": 9, "section_id": 3, "weekday": 2, "period_no": 3, "block_len": 1,
+         "room": "B 202", "am_sections": {"section_code": "3D"}},
+        {"id": 4, "version_id": 9, "am_section_id": "s-2a", "weekday": 2, "period_no": 3, "block_len": 1,
          "kind": "theory", "subject_code": "BCS 601", "subject_name": "SE", "faculty_code": "PS",
-         "room": "B 203", "sections": {"code": "2A"}}]
+         "room": "B 203", "am_sections": {"section_code": "2A"}}]
+    fake_db.tables["am_sections"] = [
+        {"id": "s-3d", "section_code": "3D"},
+        {"id": "s-3e", "section_code": "3E"},
+        {"id": "s-2a", "section_code": "2A"},
+    ]
     fake_db.tables["faculty_substitutions"] = []
     fake_db.rpcs["faculty_substitution_save_plan"] = lambda p: len(p["p_rows"])
     fake_db.rpcs["faculty_substitution_confirm"] = lambda p: p["p_id"]
@@ -84,6 +90,7 @@ def test_non_admin_cannot_plan(_setup):
 
 def test_absent_teacher_without_code_is_reported_not_covered(_setup):
     _setup.tables["teacher_codes"] = [{"code": "RM", "teacher_id": T_RM}, {"code": "PS", "teacher_id": T_PS}]
+    _setup.tables["faculty"] = [{"faculty_code": c["code"], "name": c["code"], "teacher_id": c["teacher_id"], "admin_id": None, "is_active": True} for c in _setup.tables["teacher_codes"]]
     out = svc.plan_substitutions(ADMIN, 9, DAY)
     assert any("no timetable code" in w for w in out["warnings"])
     assert out["slots"] == 0

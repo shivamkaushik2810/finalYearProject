@@ -1,5 +1,5 @@
-"""Headless walkthrough, part 2: branch, subject, faculty, eligibility and assignment forms.
-Drives the real Academic master page with AppTest against the fake database only."""
+"""Headless walkthrough, part 2: branch, subject and faculty forms.
+Drives the real Academic Master page with AppTest against the fake database only."""
 import pytest
 from streamlit.testing.v1 import AppTest
 
@@ -41,10 +41,19 @@ def db(fake_db, monkeypatch):
 
 
 def _run(monkeypatch):
+    monkeypatch.setenv("AM_WRITES_ENABLED", "1")
     monkeypatch.setattr(access.st, "session_state", {"admin_data": {"id": 1}})
     at = AppTest.from_function(_page, default_timeout=30)
     at.run()
     return at
+
+
+def _open(at, nav_key):
+    """Select the section in the left menu, then open its Add drawer."""
+    at.button(key=f"nav_{nav_key}").click()
+    at.run()
+    at.button(key=f"add_{nav_key}").click()
+    at.run()
 
 
 def _messages(at):
@@ -52,14 +61,16 @@ def _messages(at):
 
 
 def _press(at, label):
-    """Clicks the form submit button with this label. Form buttons have no key, so match the label."""
-    btn = next(b for b in at.button if b.label == label)
-    btn.click()
+    """The drawer's submit button shares its label with the top-of-page button,
+    and the drawer renders last, so click the last match."""
+    matches = [b for b in at.button if b.label == label]
+    matches[-1].click()
     at.run()
 
 
 def test_branch_form_creates_branch_under_selected_course(db, monkeypatch):
     at = _run(monkeypatch)
+    _open(at, "branches")
     at.text_input(key="am_branch_new_code").input("CSE")
     at.text_input(key="am_branch_new_name").input("Computer Science")
     _press(at, "Add branch")
@@ -70,6 +81,7 @@ def test_branch_form_creates_branch_under_selected_course(db, monkeypatch):
 
 def test_branch_form_shows_validation_message(db, monkeypatch):
     at = _run(monkeypatch)
+    _open(at, "branches")
     at.text_input(key="am_branch_new_code").input("")
     at.text_input(key="am_branch_new_name").input("No code")
     _press(at, "Add branch")
@@ -79,6 +91,7 @@ def test_branch_form_shows_validation_message(db, monkeypatch):
 
 def test_subject_form_creates_subject_under_course(db, monkeypatch):
     at = _run(monkeypatch)
+    _open(at, "subjects")
     at.text_input(key="am_subj_new_code").input("CS301")
     at.text_input(key="am_subj_new_name").input("Data Structures")
     at.number_input(key="am_subj_new_sem").set_value(3)
@@ -90,6 +103,7 @@ def test_subject_form_creates_subject_under_course(db, monkeypatch):
 
 def test_subject_form_shows_semester_message(db, monkeypatch):
     at = _run(monkeypatch)
+    _open(at, "subjects")
     at.text_input(key="am_subj_new_code").input("CS999")
     at.text_input(key="am_subj_new_name").input("Too deep")
     at.number_input(key="am_subj_new_sem").set_value(9)
@@ -100,6 +114,7 @@ def test_subject_form_shows_semester_message(db, monkeypatch):
 
 def test_faculty_form_creates_directory_record(db, monkeypatch):
     at = _run(monkeypatch)
+    _open(at, "faculty")
     at.text_input(key="am_t_new_code").input("RM")
     at.text_input(key="am_t_new_name").input("Ram Mehta")
     _press(at, "Add faculty record")
@@ -110,6 +125,7 @@ def test_faculty_form_creates_directory_record(db, monkeypatch):
 
 def test_faculty_form_shows_validation_message(db, monkeypatch):
     at = _run(monkeypatch)
+    _open(at, "faculty")
     at.text_input(key="am_t_new_code").input("")
     at.text_input(key="am_t_new_name").input("Nobody")
     _press(at, "Add faculty record")
