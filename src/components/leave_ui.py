@@ -69,33 +69,6 @@ def _leave_form(student_id, subs):
             (st.success if ok else st.error)(msg)
 
 
-def _my_requests(student_id):
-    st.subheader("My requests")
-    rows = list_for_student(student_id)
-    if not rows:
-        st.caption("No leave requests yet.")
-        return
-    groups = OrderedDict()
-    for r in rows:
-        key = r.get('group_id') or f"single-{r['id']}"
-        groups.setdefault(key, []).append(r)
-    for key, items in groups.items():
-        first = items[0]
-        if first.get('group_id'):
-            st.markdown(f"**Whole-day {first['kind']}** · {first['start_date']} → {first['end_date']}")
-            for r in items:
-                sub = r.get('subjects') or {}
-                st.write(f"{STATUS_ICON.get(r['status'], '')} {sub.get('name', '?')} · {r['status']}")
-                if r.get('review_note'):
-                    st.caption(f"Teacher note: {r['review_note']}")
-        else:
-            sub = first.get('subjects') or {}
-            st.write(f"{STATUS_ICON.get(first['status'], '')} **{sub.get('name', '?')}** · {first['kind']} · "
-                     f"{first['start_date']} → {first['end_date']} · {first['status']}")
-            if first.get('review_note'):
-                st.caption(f"Teacher note: {first['review_note']}")
-
-
 def student_leave_tab(student_id):
     st.header("📝 Leave / Medical Requests")
     subs = [n['subjects'] for n in get_student_subjects(student_id) if n.get('subjects')]
@@ -103,7 +76,7 @@ def student_leave_tab(student_id):
         st.info("Enroll in a subject first.")
         return
     _leave_form(student_id, subs)
-    _my_requests(student_id)
+    _my_requests_live(student_id)
 
 
 def teacher_leave_tab(teacher_id):
@@ -136,3 +109,20 @@ def teacher_leave_tab(teacher_id):
                 (st.success if ok else st.error)(msg)
                 if ok:
                     st.rerun()
+
+
+@st.fragment(run_every=5)
+def _my_requests_live(student_id):
+    """Refreshes only this list every 5 seconds, so approvals show without a page reload."""
+    st.subheader("My requests")
+    rows = list_for_student(student_id)
+    if not rows:
+        st.info("No requests yet.")
+        return
+    for r in rows:
+        icon = {"pending": "🟡", "approved": "🟢", "rejected": "🔴"}.get(r["status"], "⚪")
+        sub = r.get("subjects") or {}
+        st.write(f"{icon} **{sub.get('name', 'Whole day')}** · {r['kind']} · "
+                 f"{r['start_date']} → {r['end_date']} · {r['status']}")
+        if r.get("review_note"):
+            st.caption(f"Teacher note: {r['review_note']}")

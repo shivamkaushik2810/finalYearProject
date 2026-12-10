@@ -51,7 +51,8 @@ def show_student_timetable(student):
     def _draw(v):
         entries = pt.entries_for_section(pt.published_entries(v["id"]), section)
         if not entries:
-            st.info(f"No classes for section {section} in the published timetable yet.")
+            st.info("Your timetable isn't available for your year yet. "
+                    "Please check with your teacher or administrator.")
             return
         st.markdown(all_sections_html(entries, list_period_slots()), unsafe_allow_html=True)
 

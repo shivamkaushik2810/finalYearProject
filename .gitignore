@@ -91,3 +91,5 @@ files_for_claude*.txt
 yolov8n.pt
 *.bak*
 *.pathbak
+data/
+data/

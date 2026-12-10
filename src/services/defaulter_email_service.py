@@ -11,6 +11,7 @@ import matplotlib.pyplot as plt
 
 from src.services.thresholds import ATTENDANCE_TARGET, ATTENDANCE_WARN
 from src.services.email_service import _get_config
+from src.services.email_switch import notification_emails_enabled
 
 
 class _Raw(str):
@@ -88,6 +89,8 @@ def send_defaulter_report(parent_email, parent_name, student, overall_pct,
     marks_rows:   [{subject, exam, obtained, max, pct}]
     monthly:      DataFrame(month, pct)
     """
+    if not notification_emails_enabled():
+        raise RuntimeError("Parent emails are disabled (EMAILS_ENABLED=0).")
     cfg = _get_config()
     msg = MIMEMultipart("related")
     msg["Subject"] = f"⚠️ Attendance Alert — {student['name']} ({overall_pct}%)"

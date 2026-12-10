@@ -81,7 +81,8 @@ def count_students():
 
 def create_student(new_name, face_embedding=None, voice_embedding=None,
                    email=None, roll_no=None, section=None,
-                   parent_email=None, parent_name=None, year=None, course=None):
+                   parent_email=None, parent_name=None, year=None, course=None,
+                   gender=None, section_id=None, course_id=None, year_id=None):
     if email and parent_email and emails_conflict(email, parent_email):
         raise ValueError("Student email and parent email must be different.")
 
@@ -90,10 +91,13 @@ def create_student(new_name, face_embedding=None, voice_embedding=None,
         'voice_embedding': voice_embedding, 'email': email,
         'roll_no': roll_no, 'section': section,
         'parent_email': parent_email, 'parent_name': parent_name,
-        'year': year, 'course': course
+        'year': year, 'course': course,
+        'gender': gender,
+        'section_id': section_id,
+        'course_id': course_id,
+        'year_id': year_id,
     }
     return supabase.table('students').insert(data).execute().data
-
 
 # ───────────────────────── marks ─────────────────────────
 def add_marks(student_id, subject_id, teacher_id, marks_obtained,
@@ -114,8 +118,6 @@ def add_marks(student_id, subject_id, teacher_id, marks_obtained,
     }
     response = supabase.table('marks').insert(data).execute()
     return response.data
-
-
 def update_marks(mark_id, marks_obtained, max_marks=100,
                  exam_type='Internal', remarks=None, teacher_id=None, exam_date=None):
     _validate_marks(marks_obtained, max_marks)
@@ -166,7 +168,7 @@ def create_subject(subject_code, name, section, teacher_id, course=None, year=No
     data = {
         "subject_code": subject_code,
         "name":         name,
-        "section":      section,
+        "section":      _norm_section(section),
         "teacher_id":   teacher_id
     }
     if course:
@@ -194,7 +196,28 @@ def get_teacher_subjects(teacher_id):
     return subjects
 
 
+def _enroll_allowed(student_id, subject_id):
+    """Server-side rule: same course, year and section as the student.
+    A subject with no section is not open to students."""
+    stu = supabase.table('students').select('course, year, section') \
+        .eq('student_id', student_id).limit(1).execute().data
+    sub = supabase.table('subjects').select('course, year, section') \
+        .eq('subject_id', subject_id).limit(1).execute().data
+    if not stu or not sub:
+        return False
+    stu, sub = stu[0], sub[0]
+    if not _norm_section(sub.get('section')):
+        return False
+    for key in ('course', 'year'):
+        sv = str(sub.get(key) or '').strip().lower()
+        if sv and sv != str(stu.get(key) or '').strip().lower():
+            return False
+    return _norm_section(sub.get('section')) == _norm_section(stu.get('section'))
+
+
 def enroll_student_to_subject(student_id, subject_id):
+    if not _enroll_allowed(student_id, subject_id):
+        raise ValueError("This subject is not for your course, year or section.")
     data = {'student_id': student_id, "subject_id": subject_id}
     r = supabase.table('subject_students').insert(data).execute().data
     get_student_subjects.clear()
@@ -539,9 +562,10 @@ _DUMMY_HASH = hash_pass("not-a-real-password")
 
 # restored from db.py.old
 def _norm_section(v):
-    return (v or "").strip().upper()
-
-
+    """'p1', ' P 1 ' and 'P1' all become 'P1'. Blank becomes None."""
+    import re
+    s = re.sub(r'\s+', '', str(v or '')).upper()
+    return s or None
 # restored from db.py.old
 def _teacher_owns_mark(teacher_id, mark_id):
     r = supabase.table('marks').select('subject_id').eq('id', mark_id).execute()

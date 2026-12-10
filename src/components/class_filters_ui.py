@@ -7,6 +7,8 @@ from src.database.config import supabase
 from src.database.db import get_teacher_subjects
 from src.database.attendance_status import eligible
 from src.components.filters import subject_label, filter_rows, cascade_filter, fetch_all
+from src.services.am_filter_values import allowed_values
+
 from src.services.thresholds import ATTENDANCE_TARGET
 
 
@@ -63,7 +65,7 @@ def teacher_tab_enrolled_students():
         return
 
     st.caption("Choose the class, then the subject. Use the search box to find one student.")
-    pool = cascade_filter(subjects, 'enr', labels={'year': 'Study year'})
+    pool = cascade_filter(subjects, 'enr', labels={'year': 'Study year'}, allowed=allowed_values())
     if not pool:
         st.warning("No subjects match these filters.")
         return
@@ -104,7 +106,7 @@ def teacher_tab_attendance_records():
         return
 
     st.caption("Filter subjects")
-    subjects = filter_rows(subjects, 'rec_sub')
+    subjects = filter_rows(subjects, 'rec_sub', allowed=allowed_values())
     if not subjects:
         st.warning("No subjects match these filters.")
         return

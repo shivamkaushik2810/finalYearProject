@@ -39,6 +39,11 @@ def record_scan(session_id, student_id, subject_id, method):
 def record_many(session_id, subject_id, student_ids, method):
     """Bulk version for photo / voice results. Returns how many were newly added."""
     have = {r['student_id'] for r in get_scans(session_id) if r.get('method') == method}
+    from datetime import datetime
+    from src.services.leave_service import approved_leave_students
+    from src.utils.time_utils import IST
+    # students on approved leave are never marked present by recognition
+    have |= approved_leave_students(subject_id, datetime.now(IST).date())
     rows = [{'session_id': session_id, 'student_id': s, 'subject_id': subject_id, 'method': method}
             for s in dict.fromkeys(student_ids) if s not in have]
     for i in range(0, len(rows), 500):

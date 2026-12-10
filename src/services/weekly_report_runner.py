@@ -12,6 +12,7 @@ from src.services.email_rules import emails_conflict
 from src.services.report_policy import should_send
 from src.services.thresholds import ATTENDANCE_TARGET
 from src.services.mail_pool import pooled_smtp
+from src.services.email_switch import notification_emails_enabled
 
 MAX_EMAILS_PER_RUN = int(os.getenv("MAX_EMAILS_PER_RUN", "450"))   # Gmail daily limit safety
 DRY_RUN = os.getenv("DRY_RUN") == "1"
@@ -34,6 +35,9 @@ def report_week(mode="last", today=None):
 
 
 def send_weekly_reports_to_all_parents(force=False):
+    if not notification_emails_enabled():
+        print("Weekly reports are disabled (EMAILS_ENABLED=0). Nothing sent.")
+        return 0, 0
     mode = os.getenv("REPORT_WEEK", "last").lower()
     if mode == "current" and not TEST_EMAIL_TO:
         raise ValueError(

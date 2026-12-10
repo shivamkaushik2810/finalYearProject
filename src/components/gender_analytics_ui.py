@@ -82,28 +82,25 @@ def _render(students, pairs):
 
 
 def _college_filter(students):
-    """Course, Year and Section filters. Options come from the college structure, plus anything in the data."""
-    from src.services.college_structure import COURSES, YEARS, sections_for_year, norm
-    data_courses = {str(s["course"]).strip() for s in students if s.get("course")}
-    data_years = {str(s["year"]).strip() for s in students if s.get("year")}
+    """Course, Year and Section filters. Options come only from Academic Master."""
+    from src.services import am_course_filters as af
+
     c1, c2, c3 = st.columns(3)
-    course = c1.selectbox("Course", ["All courses"] + sorted(set(COURSES) | data_courses), key="gen_course")
-    year = c2.selectbox("Study year", ["All years"] + sorted(set(YEARS) | data_years), key="gen_year")
-    chosen_year = None if year == "All years" else year
-    pool = students if chosen_year is None else [s for s in students if norm(s.get("year")) == norm(chosen_year)]
-    base = sections_for_year(chosen_year)
-    extras = sorted({str(s["section"]).strip() for s in pool if s.get("section")} - set(base))
-    sec_opts = ["All sections"] + base + extras
-    if st.session_state.get("gen_sec") not in sec_opts:
-        st.session_state["gen_sec"] = "All sections"
-    sec = c3.selectbox("Section", sec_opts, key="gen_sec")
+    course = c1.selectbox("Course", ["All courses"] + af.course_options(), key="gen_course")
+    year = c2.selectbox("Study year", ["All years"] + af.year_options(course), key="gen_year")
+
+    sec_opts = ["All sections"] + af.section_options(course, year)
+    # Reset the section choice when the course or year changes, so it can't point at a stale section
+    sec_key = f"gen_sec_{course}_{year}"
+    sec = c3.selectbox("Section", sec_opts, key=sec_key)
+
     out = students
     if course != "All courses":
-        out = [s for s in out if norm(s.get("course")) == norm(course)]
+        out = [s for s in out if af.matches(course, s.get("course"))]
     if year != "All years":
-        out = [s for s in out if norm(s.get("year")) == norm(year)]
+        out = [s for s in out if str(s.get("year") or "").strip() == str(year)]
     if sec != "All sections":
-        out = [s for s in out if norm(s.get("section")) == norm(sec)]
+        out = [s for s in out if af.norm(s.get("section")) == af.norm(sec)]
     return out
 
 
